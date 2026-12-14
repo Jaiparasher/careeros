@@ -53,3 +53,15 @@ export const rescheduleRevisionSchema = z.object({
 })
 
 export type RescheduleRevisionInput = z.infer<typeof rescheduleRevisionSchema>
+
+export const toggleBookmarkSchema = z.object({
+  questionId: z.string().uuid('Invalid question ID'),
+  nextBookmarked: z.boolean().optional(),
+})
+
+export const supportedCodeLanguageSchema = z.enum([
+  'Java',
+  'C++',
+  'Python',
+  'JavaScript',
+])

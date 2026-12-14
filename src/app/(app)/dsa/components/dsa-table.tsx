@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
-import { ExternalLink, ChevronLeft, ChevronRight } from "lucide-react";
+import { ExternalLink, ChevronLeft, ChevronRight, Code2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { RecordAttemptModal } from "./record-attempt-modal";
+import { BookmarkButton } from "./bookmark-button";
 import type { DSAQuestionRow } from "@/features/dsa/service";
 
 interface DSATableProps {
   questions: DSAQuestionRow[];
   total: number;
   page: number;
+  specReadyIds?: string[];
 }
 
 const PAGE_SIZE = 25;
@@ -64,10 +66,11 @@ function formatDate(dateStr?: string | null): string {
   });
 }
 
-export function DSATable({ questions, total, page }: DSATableProps) {
+export function DSATable({ questions, total, page, specReadyIds = [] }: DSATableProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const specReadySet = new Set(specReadyIds);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
@@ -130,12 +133,26 @@ export function DSATable({ questions, total, page }: DSATableProps) {
                   <td className="px-4 py-3 text-xs text-neutral-500 font-mono">{rowNum}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-2">
+                      <BookmarkButton
+                        questionId={q.id}
+                        initialBookmarked={Boolean(q.is_bookmarked)}
+                        compact
+                      />
                       <Link
                         href={`/dsa/${q.id}`}
                         className="font-medium text-neutral-100 hover:text-white hover:underline"
                       >
                         {q.title}
                       </Link>
+                      {specReadySet.has(q.id) && (
+                        <span
+                          title="Includes full CareerOS problem spec, hints & editorial"
+                          className="inline-flex items-center gap-1 rounded bg-blue-500/10 border border-blue-700/40 px-1.5 py-0.5 text-[10px] font-medium text-blue-300"
+                        >
+                          <Code2 className="h-2.5 w-2.5" />
+                          Spec
+                        </span>
+                      )}
                       {q.url && (
                         <a
                           href={q.url}
@@ -198,6 +215,11 @@ export function DSATable({ questions, total, page }: DSATableProps) {
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2 flex-1 min-w-0">
+                  <BookmarkButton
+                    questionId={q.id}
+                    initialBookmarked={Boolean(q.is_bookmarked)}
+                    compact
+                  />
                   <span className="text-xs text-neutral-500 font-mono shrink-0">{rowNum}.</span>
                   <Link
                     href={`/dsa/${q.id}`}
@@ -205,6 +227,11 @@ export function DSATable({ questions, total, page }: DSATableProps) {
                   >
                     {q.title}
                   </Link>
+                  {specReadySet.has(q.id) && (
+                    <span className="inline-flex items-center rounded bg-blue-500/10 border border-blue-700/40 px-1.5 py-0.5 text-[10px] text-blue-300 shrink-0">
+                      Spec
+                    </span>
+                  )}
                   {q.url && (
                     <a
                       href={q.url}

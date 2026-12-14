@@ -20,6 +20,9 @@ export interface DSAQuestionRow {
   collection_order: number | null
   external_problem_slug: string | null
   source_snapshot_date: string | null
+  spec_id?: string | null
+  is_bookmarked?: boolean
+  last_submitted_at?: string | null
   created_at: string
   updated_at: string
 }
@@ -68,7 +71,8 @@ export interface GetQuestionsOptions {
   status?: string
   difficulty?: string
   pattern?: string
-  collection?: 'grind75'
+  collection?: 'grind75' | 'java-backend'
+  bookmarkedOnly?: boolean
   search?: string
   page?: number
   pageSize?: number
@@ -111,6 +115,11 @@ export async function getQuestions(
   }
   if (opts?.collection === 'grind75') {
     query = query.contains('collection_tags', ['grind75'])
+  } else if (opts?.collection === 'java-backend') {
+    query = query.contains('collection_tags', ['java-backend'])
+  }
+  if (opts?.bookmarkedOnly) {
+    query = query.eq('is_bookmarked', true)
   }
   if (opts?.search) {
     query = query.ilike('title', `%${opts.search}%`)

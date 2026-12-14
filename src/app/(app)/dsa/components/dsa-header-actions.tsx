@@ -2,10 +2,11 @@
 
 import { useState, useTransition, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Upload, Download, Loader2 } from "lucide-react";
+import { RefreshCw, Upload, Download, Loader2, Server } from "lucide-react";
 import { AddQuestionModal } from "./add-question-modal";
 import {
   syncGrind75Action,
+  seedJavaBackendProblemsAction,
   importQuestionsFromCSVAction,
   exportQuestionsCSVAction,
 } from "@/features/dsa/actions";
@@ -14,11 +15,29 @@ export function DSAHeaderActions() {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isSyncing, startSync] = useTransition();
+  const [isSeedingBackend, startSeedBackend] = useTransition();
   const [isExporting, startExport] = useTransition();
   const [isImporting, startImport] = useTransition();
   const [feedback, setFeedback] = useState<{ message: string; type: "success" | "error" } | null>(
     null
   );
+
+  function handleSyncJavaBackend() {
+    setFeedback(null);
+    startSeedBackend(async () => {
+      const res = await seedJavaBackendProblemsAction();
+      if (!res.success) {
+        setFeedback({ message: res.error, type: "error" });
+      } else {
+        const d = res.data;
+        setFeedback({
+          message: `Java Backend drills synced: ${d.inserted} added, ${d.skipped} already present.`,
+          type: "success",
+        });
+        router.refresh();
+      }
+    });
+  }
 
   function handleSyncGrind75() {
     setFeedback(null);
@@ -154,6 +173,20 @@ export function DSAHeaderActions() {
             <RefreshCw className="h-4 w-4" />
           )}
           Sync Grind 75
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSyncJavaBackend}
+          disabled={isSeedingBackend}
+          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors"
+        >
+          {isSeedingBackend ? (
+            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+          ) : (
+            <Server className="h-4 w-4" />
+          )}
+          Sync Java Backend
         </button>
 
         <button

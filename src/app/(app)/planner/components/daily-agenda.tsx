@@ -323,7 +323,7 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
 
                     {task.question_id && (
                       <Link
-                        href="/dsa"
+                        href={`/dsa/${task.question_id}`}
                         className="text-xs text-blue-400 hover:text-blue-300 px-2.5 py-1 rounded bg-neutral-800/80 hover:bg-neutral-800 transition inline-flex items-center gap-1"
                       >
                         Solve DSA <ArrowRight className="h-3 w-3" />

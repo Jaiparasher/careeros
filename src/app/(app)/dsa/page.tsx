@@ -10,6 +10,9 @@ import {
   Clock,
   ListChecks,
   Layers,
+  Flame,
+  Target,
+  Bookmark,
 } from "lucide-react";
 import { DSATable } from "./components/dsa-table";
 import { RevisionBanner } from "./components/revision-banner";
@@ -20,6 +23,8 @@ import {
   getDueRevisions,
   type GetQuestionsOptions,
 } from "@/features/dsa/service";
+import { fetchDSAPracticeAnalytics } from "@/features/dsa/analytics";
+import { resolveBuiltInPublicSpec } from "@/features/dsa/specs-catalog";
 
 interface SearchParams {
   tab?: string;
@@ -87,12 +92,18 @@ export default async function DSAPage({
     status: status || undefined,
     pattern: pattern || undefined,
     search: search || undefined,
-    collection: tab === "grind75" ? "grind75" : undefined,
+    collection:
+      tab === "grind75"
+        ? "grind75"
+        : tab === "java-backend"
+          ? "java-backend"
+          : undefined,
+    bookmarkedOnly: tab === "bookmarked" ? true : undefined,
   };
 
   const loadErrors: string[] = [];
 
-  const [stats, questionsResult, dueRevisions] = await Promise.all([
+  const [stats, questionsResult, dueRevisions, analytics] = await Promise.all([
     getDSAStats(supabase, user.id).catch((err: unknown) => {
       loadErrors.push(err instanceof Error ? err.message : "Failed to load DSA statistics");
       return {
@@ -117,11 +128,14 @@ export default async function DSAPage({
       loadErrors.push(err instanceof Error ? err.message : "Failed to load due revisions");
       return [];
     }),
+    fetchDSAPracticeAnalytics(supabase, user.id, today),
   ]);
 
   const tabs = [
     { key: "all", label: "All Questions" },
     { key: "grind75", label: "Grind 75" },
+    { key: "java-backend", label: "Java Backend" },
+    { key: "bookmarked", label: "Bookmarked" },
     { key: "due", label: "Due Today" },
   ];
 
@@ -176,6 +190,10 @@ export default async function DSAPage({
     const fromIdx = (page - 1) * pageSize;
     displayQuestions = filteredDue.slice(fromIdx, fromIdx + pageSize);
   }
+
+  const specReadyIds = displayQuestions
+    .filter((q) => Boolean(q.spec_id || resolveBuiltInPublicSpec(q)))
+    .map((q) => q.id);
 
   return (
     <div className="space-y-6">
@@ -237,13 +255,55 @@ export default async function DSAPage({
         />
       </div>
 
+      {/* Practice Consistency & Topic Focus Strip */}
+      <div className="rounded-lg border border-neutral-800 bg-neutral-900/60 px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <span className="inline-flex items-center gap-1.5 text-neutral-300">
+            <Flame className="h-3.5 w-3.5 text-orange-400" />
+            Streak: <strong className="font-mono text-neutral-100">{analytics.currentStreakDays}d</strong>
+            <span className="text-neutral-500">(best {analytics.longestStreakDays}d)</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-neutral-300">
+            <Target className="h-3.5 w-3.5 text-green-400" />
+            Independent Accuracy:{" "}
+            <strong className="font-mono text-neutral-100">
+              {analytics.independentAccuracyPercent !== null
+                ? `${analytics.independentAccuracyPercent}%`
+                : "No graded attempts yet"}
+            </strong>
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-neutral-300">
+            <Bookmark className="h-3.5 w-3.5 text-amber-400" />
+            Bookmarked: <strong className="font-mono text-neutral-100">{analytics.bookmarkedCount}</strong>
+          </span>
+          <span className="text-neutral-400">
+            Built-in Specs: <strong className="font-mono text-blue-300">{analytics.specsAvailableCount}</strong>
+          </span>
+        </div>
+
+        {analytics.weakPatterns.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-neutral-500 mr-1">Focus topics:</span>
+            {analytics.weakPatterns.slice(0, 4).map((wp) => (
+              <Link
+                key={wp.pattern}
+                href={`/dsa?tab=${tab}&pattern=${encodeURIComponent(wp.pattern)}`}
+                className="rounded border border-neutral-700 bg-neutral-950/60 px-2 py-0.5 text-[11px] text-neutral-300 hover:border-blue-600 hover:text-blue-300 transition-colors"
+              >
+                {wp.pattern} ({wp.solved}/{wp.total})
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Tab Navigation */}
-      <div className="flex gap-1 border-b border-neutral-800">
+      <div className="flex gap-1 border-b border-neutral-800 overflow-x-auto">
         {tabs.map((t) => (
           <Link
             key={t.key}
             href={tabHref(t.key)}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 ${
+            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 whitespace-nowrap ${
               tab === t.key
                 ? "border-blue-500 text-blue-400"
                 : "border-transparent text-neutral-400 hover:text-neutral-200"
@@ -253,6 +313,11 @@ export default async function DSAPage({
             {t.key === "due" && dueRevisions.length > 0 && (
               <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-orange-500/20 text-orange-400 text-xs px-1.5 py-0.5 font-mono">
                 {dueRevisions.length}
+              </span>
+            )}
+            {t.key === "bookmarked" && analytics.bookmarkedCount > 0 && (
+              <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-amber-500/15 text-amber-300 text-xs px-1.5 py-0.5 font-mono">
+                {analytics.bookmarkedCount}
               </span>
             )}
           </Link>
@@ -317,7 +382,12 @@ export default async function DSAPage({
           </div>
         }
       >
-        <DSATable questions={displayQuestions} total={displayTotal} page={page} />
+        <DSATable
+          questions={displayQuestions}
+          total={displayTotal}
+          page={page}
+          specReadyIds={specReadyIds}
+        />
       </Suspense>
     </div>
   );

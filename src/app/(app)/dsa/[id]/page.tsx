@@ -14,9 +14,12 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { getQuestion, type DSAAttemptRow, type DSAQuestionRow } from "@/features/dsa/service";
+import { resolveQuestionPublicSpec } from "@/features/dsa/specs-service";
 import { RecordAttemptModal } from "../components/record-attempt-modal";
+import { BookmarkButton } from "../components/bookmark-button";
 import { RevisionCardActions } from "./revision-card-actions";
 import { QuestionNotesForm } from "./question-notes-form";
+import { ProblemSpecPanels } from "./components/problem-spec-panels";
 
 function DifficultyBadge({ difficulty }: { difficulty: DSAQuestionRow["difficulty"] }) {
   return (
@@ -108,12 +111,14 @@ export default async function DSADetailPage({
 
   if (!question) notFound();
 
+  const publicSpec = await resolveQuestionPublicSpec(supabase, question);
+
   const pendingRevision = revisions.find((r) => r.status === "pending");
   const today = new Date().toISOString().slice(0, 10);
   const revisionDue = pendingRevision && pendingRevision.scheduled_for <= today;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-6xl mx-auto space-y-6">
       {/* Back nav */}
       <Link
         href="/dsa"
@@ -149,6 +154,10 @@ export default async function DSADetailPage({
           )}
         </div>
         <div className="flex items-center gap-2">
+          <BookmarkButton
+            questionId={question.id}
+            initialBookmarked={Boolean(question.is_bookmarked)}
+          />
           <RecordAttemptModal questionId={question.id} questionTitle={question.title} />
         </div>
       </div>
@@ -175,8 +184,10 @@ export default async function DSADetailPage({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Left column: Metadata + Notes */}
+        {/* Left column: Problem Spec (Description, Hints, Editorial) + Metadata + Notes */}
         <div className="lg:col-span-2 space-y-5">
+          <ProblemSpecPanels spec={publicSpec} externalUrl={question.url} />
+
           {/* Metadata */}
           <Card className="border-neutral-800 bg-neutral-900">
             <CardHeader className="pb-3">

@@ -7,9 +7,11 @@ import {
   recordAttemptSchema,
   rescheduleRevisionSchema,
   csvRowSchema,
+  toggleBookmarkSchema,
 } from './schema'
 import { getRevisionStatus, getNextRevisionIntervalDays, getNextRevisionDate } from './revision'
 import { syncGrind75Collection, type SyncResult } from './grind75-sync'
+import { seedJavaBackendProblems, type JavaBackendSeedResult } from './specs-service'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -442,6 +444,86 @@ export async function syncGrind75Action(): Promise<ActionResult<SyncResult>> {
     return {
       success: false,
       error: `Grind 75 sync failed (${result.errors.length} error${result.errors.length === 1 ? '' : 's'}): ${result.errors[0]}`,
+    }
+  }
+
+  return { success: true, data: result }
+}
+
+// ─── Bookmarks & Java Backend Practice Seed ───────────────────────────────────
+
+export async function toggleBookmarkAction(
+  questionId: string,
+  nextBookmarked?: boolean
+): Promise<ActionResult<{ is_bookmarked: boolean }>> {
+  const parsed = toggleBookmarkSchema.safeParse({ questionId, nextBookmarked })
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid question ID.' }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  let targetValue = parsed.data.nextBookmarked
+  if (typeof targetValue !== 'boolean') {
+    const { data: current, error: readErr } = await supabase
+      .from('dsa_questions')
+      .select('is_bookmarked')
+      .eq('id', parsed.data.questionId)
+      .eq('user_id', user.id)
+      .maybeSingle()
+
+    if (readErr) {
+      if (readErr.code === '42703' || readErr.code === 'PGRST204' || readErr.message.includes('is_bookmarked')) {
+        return {
+          success: false,
+          error: 'Bookmarks require migration 0019 (is_bookmarked column) on Supabase.',
+        }
+      }
+      return { success: false, error: readErr.message }
+    }
+    if (!current) {
+      return { success: false, error: 'Question not found.' }
+    }
+    targetValue = !Boolean(current.is_bookmarked)
+  }
+
+  const { error: updateErr } = await supabase
+    .from('dsa_questions')
+    .update({ is_bookmarked: targetValue })
+    .eq('id', parsed.data.questionId)
+    .eq('user_id', user.id)
+
+  if (updateErr) {
+    if (updateErr.code === '42703' || updateErr.code === 'PGRST204' || updateErr.message.includes('is_bookmarked')) {
+      return {
+        success: false,
+        error: 'Bookmarks require migration 0019 (is_bookmarked column) on Supabase.',
+      }
+    }
+    return { success: false, error: updateErr.message }
+  }
+
+  revalidatePath('/dsa')
+  revalidatePath(`/dsa/${parsed.data.questionId}`)
+  revalidatePath('/dashboard')
+  return { success: true, data: { is_bookmarked: targetValue } }
+}
+
+export async function seedJavaBackendProblemsAction(): Promise<ActionResult<JavaBackendSeedResult>> {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  const result = await seedJavaBackendProblems(supabase, user.id)
+  revalidatePath('/dsa')
+  revalidatePath('/dashboard')
+
+  if (result.errors.length > 0) {
+    return {
+      success: false,
+      error: `Java Backend sync failed: ${result.errors[0]}`,
     }
   }
 
