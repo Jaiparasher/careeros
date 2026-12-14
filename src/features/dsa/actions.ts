@@ -11,6 +11,8 @@ import {
   saveDsaDraftSchema,
   resetDsaDraftSchema,
   executeDsaCodeSchema,
+  dsaAiCoachInputSchema,
+  dsaVoiceDefenseSchema,
 } from './schema'
 import { getRevisionStatus, getNextRevisionIntervalDays, getNextRevisionDate } from './revision'
 import { syncGrind75Collection, type SyncResult } from './grind75-sync'
@@ -20,6 +22,13 @@ import {
   executeAndGradeDsaCode,
   type ExecuteSubmissionResponse,
 } from './submission-service'
+import {
+  generateDsaAiHint,
+  generateDsaCodeReview,
+  createDsaVoiceDefenseSession,
+  type DsaAiHintResponse,
+  type DsaAiReviewResponse,
+} from './ai-coach'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -785,4 +794,93 @@ export async function executeDsaCodeAction(input: {
   }
 
   return { success: true, data: res.data }
+}
+
+// ─── AI Hints, Code Review & Voice Explanation Bridge ────────────────────────
+
+export async function requestDsaAiHintAction(input: {
+  questionId: string
+  language: string
+  code: string
+  diagnostic?: string
+}): Promise<ActionResult<DsaAiHintResponse>> {
+  const parsed = dsaAiCoachInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid AI hint request.',
+    }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  return await generateDsaAiHint({
+    supabase,
+    userId: user.id,
+    questionId: parsed.data.questionId,
+    language: parsed.data.language,
+    userCode: parsed.data.code,
+    diagnostic: parsed.data.diagnostic,
+  })
+}
+
+export async function requestDsaCodeReviewAction(input: {
+  questionId: string
+  language: string
+  code: string
+  diagnostic?: string
+}): Promise<ActionResult<DsaAiReviewResponse>> {
+  const parsed = dsaAiCoachInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid AI code review request.',
+    }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  return await generateDsaCodeReview({
+    supabase,
+    userId: user.id,
+    questionId: parsed.data.questionId,
+    language: parsed.data.language,
+    userCode: parsed.data.code,
+    diagnostic: parsed.data.diagnostic,
+  })
+}
+
+export async function startDsaVoiceDefenseAction(input: {
+  questionId: string
+  language: string
+  code: string
+}): Promise<ActionResult<{ sessionId: string }>> {
+  const parsed = dsaVoiceDefenseSchema.safeParse(input)
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid voice defense request.',
+    }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  const res = await createDsaVoiceDefenseSession({
+    supabase,
+    userId: user.id,
+    questionId: parsed.data.questionId,
+    language: parsed.data.language,
+    userCode: parsed.data.code,
+  })
+
+  if (!res.success) return res
+
+  revalidatePath('/interview')
+  return res
 }

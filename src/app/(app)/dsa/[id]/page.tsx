@@ -17,7 +17,7 @@ import { getQuestion, type DSAAttemptRow, type DSAQuestionRow } from "@/features
 import { resolveQuestionPublicSpec } from "@/features/dsa/specs-service";
 import { fetchQuestionCodeDrafts } from "@/features/dsa/drafts-service";
 import { fetchQuestionSubmissions } from "@/features/dsa/submission-service";
-import { getDsaRunnerConfig } from "@/lib/env";
+import { getDsaRunnerConfig, getAiConfig } from "@/lib/env";
 import { RecordAttemptModal } from "../components/record-attempt-modal";
 import { BookmarkButton } from "../components/bookmark-button";
 import { RevisionCardActions } from "./revision-card-actions";
@@ -121,6 +121,7 @@ export default async function DSADetailPage({
     fetchQuestionSubmissions(supabase, user.id, question.id),
   ]);
   const runnerConfig = getDsaRunnerConfig();
+  const aiConfig = getAiConfig();
 
   const pendingRevision = revisions.find((r) => r.status === "pending");
   const today = new Date().toISOString().slice(0, 10);
@@ -367,6 +368,7 @@ export default async function DSADetailPage({
             initialLanguage={draftsResult.lastUpdatedLanguage}
             draftSchemaReady={draftsResult.schemaReady}
             runnerConfigured={runnerConfig.isConfigured}
+            aiConfigured={aiConfig.isConfigured}
             initialSubmissions={submissionsResult.submissions}
             submissionsSchemaReady={submissionsResult.schemaReady}
           />

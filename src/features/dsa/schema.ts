@@ -85,3 +85,16 @@ export const executeDsaCodeSchema = z.object({
   customInput: z.string().max(32768, 'Custom input cannot exceed 32 KB').optional(),
   hintUsed: z.boolean().optional().default(false),
 })
+
+export const dsaAiCoachInputSchema = z.object({
+  questionId: z.string().uuid('Invalid question ID'),
+  language: supportedCodeLanguageSchema,
+  code: z.string().max(65536, 'Code cannot exceed 64 KB'),
+  diagnostic: z.string().max(2000).optional(),
+})
+
+export const dsaVoiceDefenseSchema = z.object({
+  questionId: z.string().uuid('Invalid question ID'),
+  language: supportedCodeLanguageSchema,
+  code: z.string().max(65536, 'Code cannot exceed 64 KB'),
+})
