@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { verifySessionUser } from "./auth-verify";
 
 const PROTECTED_ROUTE_PREFIXES = [
   "/dashboard",
@@ -24,6 +25,12 @@ export function isProtectedAppRoute(pathname: string): boolean {
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
+  const { pathname } = request.nextUrl;
+
+  // Skip stale-cookie refresh retries when opening or submitting /login directly.
+  if (pathname === "/login") {
+    return supabaseResponse;
+  }
 
   const supabase = createServerClient(
     env.NEXT_PUBLIC_SUPABASE_URL,
@@ -46,15 +53,11 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refresh the session — IMPORTANT: do not add logic between createServerClient
-  // and supabase.auth.getUser() or middleware may break.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Refresh & cryptographically verify the session locally via JWKS (`getClaims`) —
+  // IMPORTANT: do not add logic between createServerClient and verifySessionUser() or middleware may break.
+  const { user } = await verifySessionUser(supabase);
 
   // Redirect unauthenticated users away from protected app routes.
-  const { pathname } = request.nextUrl;
-
   if (!user && isProtectedAppRoute(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

@@ -1,12 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   type CreateMockInterviewInput,
+  type SaveDraftAnswerInput,
   type SubmitAnswerInput,
+  type SubmitFollowUpInput,
   type MockInterviewSession,
   type MockInterviewQuestion,
   type EvaluationFeedback,
+  type FollowUpFeedback,
+  parseScore,
 } from "./mock-interview-schema";
-import { evaluateAnswerWithGemini } from "./mock-evaluator";
+import { computeSessionDimensionAverages } from "./practice-analytics";
+import { evaluateAnswerWithGemini, evaluateFollowUpWithGemini } from "./mock-evaluator";
+import { seedQuestionBankIfEmpty } from "./service";
 import { aiRateLimiter, AiServiceError, geminiService } from "@/features/ai";
 
 interface QueryResultWithMaybeSingle {
@@ -75,24 +81,61 @@ const TYPE_SKILL_MAP: Record<string, string[]> = {
   "Mixed": [],
 };
 
-/**
- * Parses numeric interview question and session scores strictly within [0, 10].
- * Handles numbers, PostgreSQL numeric strings ("8.50"), and returns null for invalid/out-of-range values.
- */
-export function parseScore(val: unknown): number | null {
-  if (val === null || val === undefined) return null;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (trimmed === "") return null;
-    const num = Number(trimmed);
-    if (!Number.isFinite(num) || num < 0 || num > 10) return null;
-    return num;
+export { parseScore };
+
+function selectBalancedBySkill(
+  candidates: Array<Record<string, unknown>>,
+  limitCount: number,
+  excludeIds: Set<string>
+): Array<Record<string, unknown>> {
+  if (limitCount <= 0 || candidates.length === 0) {
+    return [];
   }
-  if (typeof val === "number") {
-    if (!Number.isFinite(val) || val < 0 || val > 10) return null;
-    return val;
+
+  const deduped: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>(excludeIds);
+  for (const candidate of candidates) {
+    const id = String(candidate.id ?? "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    deduped.push(candidate);
   }
-  return null;
+
+  if (deduped.length === 0) {
+    return [];
+  }
+
+  const questionsBySkill = new Map<string, Array<Record<string, unknown>>>();
+  for (const q of deduped) {
+    const skill = String(q.skill_name || "General");
+    if (!questionsBySkill.has(skill)) {
+      questionsBySkill.set(skill, []);
+    }
+    questionsBySkill.get(skill)!.push(q);
+  }
+
+  for (const [, list] of questionsBySkill.entries()) {
+    list.sort(() => Math.random() - 0.5);
+  }
+
+  const skillKeys = Array.from(questionsBySkill.keys()).sort(() => Math.random() - 0.5);
+  const picked: Array<Record<string, unknown>> = [];
+  let round = 0;
+
+  while (picked.length < limitCount) {
+    let addedInRound = false;
+    for (const skill of skillKeys) {
+      const list = questionsBySkill.get(skill)!;
+      if (round < list.length && picked.length < limitCount) {
+        picked.push(list[round]!);
+        addedInRound = true;
+      }
+    }
+    if (!addedInRound) break;
+    round++;
+  }
+
+  return picked;
 }
 
 export class MockInterviewService {
@@ -102,37 +145,35 @@ export class MockInterviewService {
     this.supabase = supabase;
   }
 
-  async createSession(
+  private async fetchFilteredBankPool(
     userId: string,
-    input: CreateMockInterviewInput
-  ): Promise<MockInterviewSession> {
-    const questionCount = Number(input.questionCount) || 5;
-    const durationTarget = questionCount * 3; // ~3 mins per question
-
-    // 1. Determine target skills
-    let targetSkills = input.skills && input.skills.length > 0 ? input.skills : [];
-    if (targetSkills.length === 0 && input.interviewType) {
-      targetSkills = TYPE_SKILL_MAP[input.interviewType] || [];
+    opts: {
+      focusCategory?: string;
+      targetSkills: string[];
+      difficulty?: string;
     }
-
-    // 2. Query question bank for eligible questions
+  ): Promise<Array<Record<string, unknown>>> {
     let query = this.supabase
       .from("interview_question_bank")
       .select("*")
       .eq("user_id", userId)
       .eq("is_active", true);
 
-    if (targetSkills.length > 0) {
-      query = query.in("skill_name", targetSkills);
+    if (opts.focusCategory) {
+      query = query.eq("skill_category", opts.focusCategory);
     }
 
-    if (input.difficulty && input.difficulty !== "mixed") {
+    if (opts.targetSkills.length > 0) {
+      query = query.in("skill_name", opts.targetSkills);
+    }
+
+    if (opts.difficulty && opts.difficulty !== "mixed") {
       const diffMap: Record<string, string> = {
         easy: "basic",
         medium: "intermediate",
         hard: "advanced",
       };
-      const dbDiff = diffMap[input.difficulty] || input.difficulty;
+      const dbDiff = diffMap[opts.difficulty] || opts.difficulty;
       query = query.eq("difficulty", dbDiff);
     }
 
@@ -141,67 +182,125 @@ export class MockInterviewService {
       throw new Error(`Failed to load interview question bank: ${bankError.message}`);
     }
 
-    // If no questions matched strict criteria, fallback to any active question
-    let pool = bankQuestions && bankQuestions.length > 0 ? [...bankQuestions] : [];
-    if (pool.length < questionCount) {
-      const { data: fallbackPool } = await this.supabase
+    return bankQuestions && bankQuestions.length > 0 ? [...bankQuestions] : [];
+  }
+
+  private async fetchFallbackBankPool(userId: string): Promise<Array<Record<string, unknown>>> {
+    const { data: fallbackPool, error: fallbackError } = await this.supabase
+      .from("interview_question_bank")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .limit(50);
+
+    if (fallbackError) {
+      throw new Error(`Failed to load fallback interview questions: ${fallbackError.message}`);
+    }
+
+    return fallbackPool && fallbackPool.length > 0 ? [...fallbackPool] : [];
+  }
+
+  async createSession(
+    userId: string,
+    input: CreateMockInterviewInput
+  ): Promise<MockInterviewSession> {
+    const questionCount = Number(input.questionCount) || 5;
+    const durationTarget = questionCount * 3; // ~3 mins per question
+
+    // 1. Optional single focus question (must belong to authenticated userId)
+    let focusQuestion: Record<string, unknown> | null = null;
+    if (input.focusQuestionId) {
+      const { data: fq, error: fqErr } = await this.supabase
         .from("interview_question_bank")
         .select("*")
+        .eq("id", input.focusQuestionId)
         .eq("user_id", userId)
         .eq("is_active", true)
-        .limit(50);
-      if (fallbackPool && fallbackPool.length > 0) {
-        pool = fallbackPool;
+        .single();
+
+      if (fqErr || !fq) {
+        throw new Error("Selected question could not be found in your question bank.");
+      }
+      focusQuestion = fq as Record<string, unknown>;
+    }
+
+    // 2. Determine target skills & category filter
+    let targetSkills = input.skills && input.skills.length > 0 ? input.skills : [];
+    const focusCategory = input.focusCategory?.trim() || undefined;
+    if (targetSkills.length === 0 && !focusCategory && input.interviewType) {
+      targetSkills = TYPE_SKILL_MAP[input.interviewType] || [];
+    }
+
+    let filteredPool: Array<Record<string, unknown>> = [];
+    let fallbackPool: Array<Record<string, unknown>> = [];
+
+    if (!(focusQuestion && questionCount === 1)) {
+      // 3. Query filtered bank pool and top up with deduplicated fallback if smaller than requested count
+      filteredPool = await this.fetchFilteredBankPool(userId, {
+        focusCategory,
+        targetSkills,
+        difficulty: input.difficulty,
+      });
+
+      if (filteredPool.length < questionCount) {
+        fallbackPool = await this.fetchFallbackBankPool(userId);
+      }
+
+      // If bank is completely empty, idempotently seed starter bank items before giving up
+      if (filteredPool.length === 0 && fallbackPool.length === 0 && !focusQuestion) {
+        const seedRes = await seedQuestionBankIfEmpty(this.supabase, userId);
+        if (seedRes.inserted > 0) {
+          filteredPool = await this.fetchFilteredBankPool(userId, {
+            focusCategory,
+            targetSkills,
+            difficulty: input.difficulty,
+          });
+          if (filteredPool.length < questionCount) {
+            fallbackPool = await this.fetchFallbackBankPool(userId);
+          }
+        }
       }
     }
 
-    if (pool.length === 0) {
+    // 4. Preserve focusQuestion first, then filtered matches, then deduplicated fallback top-ups
+    const selectedBankQuestions: Array<Record<string, unknown>> = [];
+    const selectedIds = new Set<string>();
+
+    if (focusQuestion) {
+      selectedBankQuestions.push(focusQuestion);
+      selectedIds.add(String(focusQuestion.id));
+    }
+
+    const remainingAfterFocus = Math.max(0, questionCount - selectedBankQuestions.length);
+    if (remainingAfterFocus > 0) {
+      const primaryPicks = selectBalancedBySkill(
+        filteredPool,
+        remainingAfterFocus,
+        selectedIds
+      );
+      for (const q of primaryPicks) {
+        selectedIds.add(String(q.id));
+        selectedBankQuestions.push(q);
+      }
+    }
+
+    const remainingAfterFiltered = Math.max(0, questionCount - selectedBankQuestions.length);
+    if (remainingAfterFiltered > 0 && fallbackPool.length > 0) {
+      const fallbackPicks = selectBalancedBySkill(
+        fallbackPool,
+        remainingAfterFiltered,
+        selectedIds
+      );
+      for (const q of fallbackPicks) {
+        selectedIds.add(String(q.id));
+        selectedBankQuestions.push(q);
+      }
+    }
+
+    if (selectedBankQuestions.length === 0) {
       throw new Error(
         "No questions available in the interview question bank. Please seed questions first."
       );
-    }
-
-    // 3. Balance questions across distinct skills
-    const questionsBySkill = new Map<string, typeof pool>();
-    for (const q of pool) {
-      const skill = q.skill_name || "General";
-      if (!questionsBySkill.has(skill)) {
-        questionsBySkill.set(skill, []);
-      }
-      questionsBySkill.get(skill)!.push(q);
-    }
-
-    // Shuffle questions within each skill bucket
-    for (const [, list] of questionsBySkill.entries()) {
-      list.sort(() => Math.random() - 0.5);
-    }
-
-    const selectedBankQuestions: typeof pool = [];
-    const skillKeys = Array.from(questionsBySkill.keys()).sort(() => Math.random() - 0.5);
-
-    let round = 0;
-    while (selectedBankQuestions.length < questionCount) {
-      let addedInRound = false;
-      for (const skill of skillKeys) {
-        const list = questionsBySkill.get(skill)!;
-        if (round < list.length && selectedBankQuestions.length < questionCount) {
-          selectedBankQuestions.push(list[round]);
-          addedInRound = true;
-        }
-      }
-      if (!addedInRound) break;
-      round++;
-    }
-
-    // If still short, fill from remaining pool
-    if (selectedBankQuestions.length < questionCount) {
-      const existingIds = new Set(selectedBankQuestions.map((q) => q.id));
-      for (const q of pool) {
-        if (!existingIds.has(q.id)) {
-          selectedBankQuestions.push(q);
-          if (selectedBankQuestions.length === questionCount) break;
-        }
-      }
     }
 
     // Map difficulty for backward-compatible check constraint ('beginner','intermediate','advanced')
@@ -211,10 +310,14 @@ export class MockInterviewService {
         ? "advanced"
         : "intermediate";
 
-    // 4. Create interview_session row
+    const sessionCategoryLabel = focusCategory
+      ? `${input.interviewType || "Practice"} (${focusCategory})`
+      : input.interviewType || "Technical";
+
+    // 5. Create interview_session row
     const sessionInsertPayload: Record<string, unknown> = {
       user_id: userId,
-      category: input.interviewType || "Technical",
+      category: sessionCategoryLabel,
       difficulty: difficultyForDb,
       duration_target_minutes: durationTarget,
       status: "in_progress",
@@ -343,13 +446,95 @@ export class MockInterviewService {
     return sessions;
   }
 
+  /**
+   * Loads question-level practice records for analytics cleanly without touching Learning tables.
+   */
+  async listQuestionHistory(userId: string, limit = 150): Promise<MockInterviewQuestion[]> {
+    const { data, error } = await this.supabase
+      .from("interview_questions")
+      .select(
+        "id, user_id, session_id, sequence_number, question_text, user_answer, technical_correctness, completeness, clarity, practical_depth, tradeoff_awareness, question_bank_id, skill_name, topic, difficulty, score, evaluation_status, evaluated_at, created_at"
+      )
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error || !data) {
+      return [];
+    }
+
+    return data as unknown as MockInterviewQuestion[];
+  }
+
+  /**
+   * Persists a candidate draft answer safely without triggering Gemini AI evaluation.
+   */
+  async saveDraftAnswer(
+    userId: string,
+    input: SaveDraftAnswerInput
+  ): Promise<MockInterviewQuestion> {
+    const { data: qRecord, error: qErr } = await this.supabase
+      .from("interview_questions")
+      .select("id, user_id, session_id, evaluation_status")
+      .eq("id", input.questionId)
+      .eq("session_id", input.sessionId)
+      .eq("user_id", userId)
+      .single();
+
+    if (qErr || !qRecord) {
+      throw new Error("Interview question not found or access denied.");
+    }
+
+    const { data: session, error: sErr } = await this.supabase
+      .from("interview_sessions")
+      .select("id, status")
+      .eq("id", input.sessionId)
+      .eq("user_id", userId)
+      .single();
+
+    if (sErr || !session) {
+      throw new Error("Interview session not found.");
+    }
+
+    if (session.status === "completed" || session.status === "abandoned") {
+      throw new Error("Cannot save a draft for a completed or abandoned interview session.");
+    }
+
+    if (
+      qRecord.evaluation_status === "evaluated" ||
+      qRecord.evaluation_status === "skipped" ||
+      qRecord.evaluation_status === "evaluating"
+    ) {
+      throw new Error("Cannot overwrite an evaluated, skipped, or active evaluation question.");
+    }
+
+    const trimmed = input.answer.trim();
+    const { data: updated, error: updateErr } = await this.supabase
+      .from("interview_questions")
+      .update({
+        user_answer: trimmed.length > 0 ? trimmed : null,
+      })
+      .eq("id", input.questionId)
+      .eq("session_id", input.sessionId)
+      .eq("user_id", userId)
+      .select()
+      .single();
+
+    if (updateErr || !updated) {
+      throw new Error(`Failed to save answer draft: ${updateErr?.message || "Unknown error"}`);
+    }
+
+    return updated as MockInterviewQuestion;
+  }
+
   async submitAnswer(
     userId: string,
     input: SubmitAnswerInput,
-    options?: { isRetry?: boolean }
+    options?: { isRetry?: boolean; deferFinalize?: boolean }
   ): Promise<{ question: MockInterviewQuestion; session: MockInterviewSession }> {
-    const { sessionId, questionId, answer = "", skip = false } = input;
+    const { sessionId, questionId, answer = "", skip = false, deferFinalize = false } = input;
     const isRetry = Boolean(options?.isRetry);
+    const shouldDeferFinalize = Boolean(options?.deferFinalize ?? deferFinalize);
 
     // 1. Fetch question
     const { data: qRecord, error: qErr } = await this.supabase
@@ -640,7 +825,9 @@ export class MockInterviewService {
       if (baseErr || !baseQ) {
         throw new Error(`Failed to persist evaluation: ${baseErr?.message || evalErr.message}`);
       }
-      const updatedSession = await this.checkAndFinalizeSession(userId, sessionId);
+      const updatedSession = shouldDeferFinalize
+        ? (await this.getSession(userId, sessionId))!
+        : await this.checkAndFinalizeSession(userId, sessionId);
       const enrichedBaseQ = {
         ...baseQ,
         score: evaluation.score,
@@ -655,10 +842,113 @@ export class MockInterviewService {
       return { question: enrichedBaseQ as MockInterviewQuestion, session: updatedSession };
     }
 
-    const updatedSession = await this.checkAndFinalizeSession(userId, sessionId);
+    const updatedSession = shouldDeferFinalize
+      ? (await this.getSession(userId, sessionId))!
+      : await this.checkAndFinalizeSession(userId, sessionId);
     return {
       question: evaluatedQuestion as MockInterviewQuestion,
       session: updatedSession,
+    };
+  }
+
+  /**
+   * Evaluates and persists a candidate's spoken/typed response to an AI follow-up probe
+   * inside `depth_assessment` without mutating rubric averages or requiring a DB migration.
+   */
+  async submitFollowUpAnswer(
+    userId: string,
+    input: SubmitFollowUpInput
+  ): Promise<{
+    question: MockInterviewQuestion;
+    session: MockInterviewSession;
+    followUpCoaching: FollowUpFeedback;
+  }> {
+    const rateLimit = aiRateLimiter.check(userId);
+    if (!rateLimit.allowed) {
+      throw new AiServiceError(
+        `Rate limit exceeded. Please wait ${rateLimit.retryAfterSeconds} seconds before retrying.`,
+        "RATE_LIMITED",
+        429
+      );
+    }
+
+    const { data: session, error: sErr } = await this.supabase
+      .from("interview_sessions")
+      .select("id, status, category")
+      .eq("id", input.sessionId)
+      .eq("user_id", userId)
+      .single();
+
+    if (sErr || !session) {
+      throw new Error("Interview session not found.");
+    }
+
+    if (session.status === "completed" || session.status === "abandoned") {
+      throw new Error("Cannot submit a follow-up to a completed or abandoned interview session.");
+    }
+
+    const { data: qRecord, error: qErr } = await this.supabase
+      .from("interview_questions")
+      .select("*")
+      .eq("id", input.questionId)
+      .eq("session_id", input.sessionId)
+      .eq("user_id", userId)
+      .single();
+
+    if (qErr || !qRecord) {
+      throw new Error("Interview question not found or access denied.");
+    }
+
+    if (qRecord.evaluation_status !== "evaluated") {
+      throw new Error("Follow-up responses can only be submitted after the main answer is evaluated.");
+    }
+
+    const existingDepth = typeof qRecord.depth_assessment === "string" ? qRecord.depth_assessment : "";
+    if (existingDepth.includes("[Follow-Up Drill]")) {
+      throw new Error("A follow-up drill response has already been recorded for this question.");
+    }
+
+    const coaching = await evaluateFollowUpWithGemini({
+      originalQuestion: qRecord.question_text,
+      skillName: qRecord.skill_name || session.category || "Technical",
+      followUpQuestion: input.followUpQuestion,
+      followUpAnswer: input.followUpAnswer,
+    });
+
+    const drillBlock = [
+      "[Follow-Up Drill]",
+      `Probe: ${input.followUpQuestion.trim()}`,
+      `Response: ${input.followUpAnswer.trim()}`,
+      `Coach (${coaching.handledWell ? "Handled Well" : "Needs Depth"} • ${coaching.followUpScore}/5): ${coaching.coachFeedback} Key takeaway: ${coaching.keyTakeaway}`,
+    ].join("\n");
+
+    const updatedDepth = existingDepth.trim().length > 0
+      ? `${existingDepth.trim()}\n\n${drillBlock}`
+      : drillBlock;
+
+    const { data: updatedQ, error: uErr } = await this.supabase
+      .from("interview_questions")
+      .update({
+        depth_assessment: updatedDepth,
+      })
+      .eq("id", input.questionId)
+      .eq("session_id", input.sessionId)
+      .eq("user_id", userId)
+      .select()
+      .single();
+
+    if (uErr || !updatedQ) {
+      throw new Error(`Failed to save follow-up drill response: ${uErr?.message || "Unknown error"}`);
+    }
+
+    const updatedSession = input.finalizeAfter
+      ? await this.finalizeInterview(userId, input.sessionId)
+      : (await this.getSession(userId, input.sessionId))!;
+
+    return {
+      question: updatedQ as MockInterviewQuestion,
+      session: updatedSession,
+      followUpCoaching: coaching,
     };
   }
 
@@ -761,6 +1051,13 @@ export class MockInterviewService {
       throw new Error("Session not found.");
     }
 
+    if (session.status === "completed") {
+      return session;
+    }
+    if (session.status === "abandoned") {
+      throw new Error("Cannot finalize an abandoned interview session.");
+    }
+
     const questions = session.questions;
     let totalScore = 0;
     let scoredCount = 0;
@@ -777,7 +1074,13 @@ export class MockInterviewService {
 
       if (q.user_answer === "[Skipped by candidate]" || q.evaluation_status === "skipped") {
         skippedCount++;
-      } else if (q.user_answer) {
+      } else if (
+        q.evaluation_status === "evaluated" ||
+        (q.user_answer &&
+          q.evaluation_status !== "pending" &&
+          q.evaluation_status !== "evaluating" &&
+          q.evaluation_status !== "failed")
+      ) {
         attemptedCount++;
         // Parse score safely (handles both number and PostgreSQL numeric(4,2) string)
         const parsedScore = parseScore(q.score);
@@ -800,8 +1103,10 @@ export class MockInterviewService {
       }
     }
 
-    const overallScore = scoredCount > 0 ? Number((totalScore / scoredCount).toFixed(1)) : 0;
-    const overallPercentage = Math.round((overallScore / 10) * 100);
+    const overallScore = scoredCount > 0 ? Number((totalScore / scoredCount).toFixed(1)) : null;
+    const overallPercentage =
+      overallScore !== null ? Math.round((overallScore / 10) * 100) : 0;
+    const dimensionAverages = computeSessionDimensionAverages(questions);
 
     const skillBreakdown = Array.from(skillScores.entries()).map(([skill, data]) => ({
       skill,
@@ -819,6 +1124,9 @@ export class MockInterviewService {
 
     const recommendedRevisions = questions
       .filter((q) => {
+        if (q.evaluation_status !== "evaluated" && q.evaluation_status !== "skipped") {
+          return false;
+        }
         const parsed = parseScore(q.score);
         const qScore = parsed !== null ? parsed : (Number(q.technical_correctness) || 0) * 2;
         return qScore < 7;
@@ -832,17 +1140,27 @@ export class MockInterviewService {
 
     const summaryJson = {
       overallPercentage,
+      scoredCount,
       attemptedCount,
       skippedCount,
-      unansweredCount: questions.length - (attemptedCount + skippedCount),
+      unansweredCount: Math.max(0, questions.length - (attemptedCount + skippedCount)),
+      dimensionAverages,
       skillBreakdown,
       strongAreas,
       weakAreas,
       recommendedRevisions,
     };
 
-    const overallFeedback = `Interview finished with an overall score of ${overallScore}/10 (${overallPercentage}%). ${strongAreas.length > 0 ? `Demonstrated solid competency in: ${strongAreas.join(", ")}. ` : ""
-      }${weakAreas.length > 0 ? `Targeted areas for improvement: ${weakAreas.join(", ")}.` : "Consistent performance across evaluated questions."}`;
+    const overallFeedback =
+      overallScore !== null
+        ? `Interview finished with an overall score of ${overallScore}/10 (${overallPercentage}%). ${strongAreas.length > 0
+          ? `Demonstrated solid competency in: ${strongAreas.join(", ")}. `
+          : ""
+        }${weakAreas.length > 0
+          ? `Targeted areas for improvement: ${weakAreas.join(", ")}.`
+          : "Consistent performance across evaluated questions."
+        }`
+        : "Interview finished with no evaluated answers yet. Practice and submit an answer to receive rubric scoring and feedback.";
 
     // Update session
     const updatePayload: Record<string, unknown> = {

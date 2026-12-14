@@ -62,16 +62,27 @@ export async function seedCodingShuttleModules(
       module_number: mod.module_number,
       title: mod.title,
       completion_percent: mod.completion_percent,
-      status: mod.status,
       source: "user_supplied_baseline",
     }));
 
   if (toInsert.length > 0) {
-    const { error: insertError } = await supabase
-      .from("learning_modules")
-      .insert(toInsert);
+    const tableQuery = supabase.from("learning_modules") as unknown as {
+      insert: (rows: typeof toInsert) => Promise<{ error: { code?: string; message: string } | null }>;
+      upsert?: (
+        rows: typeof toInsert,
+        options: { onConflict: string; ignoreDuplicates: boolean }
+      ) => Promise<{ error: { code?: string; message: string } | null }>;
+    };
 
-    if (insertError) {
+    const { error: insertError } =
+      typeof tableQuery.upsert === "function"
+        ? await tableQuery.upsert(toInsert, {
+            onConflict: "user_id,module_key",
+            ignoreDuplicates: true,
+          })
+        : await tableQuery.insert(toInsert);
+
+    if (insertError && insertError.code !== "23505") {
       return {
         total: parsed.modules.length,
         insertedCount: 0,

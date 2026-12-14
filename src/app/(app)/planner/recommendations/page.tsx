@@ -1,29 +1,26 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestProfile, getRequestUser } from "@/lib/supabase/server";
 import { Badge } from "@/components/ui/badge";
 import { Sparkles, ArrowLeft } from "lucide-react";
-import {
-  getActivePlan,
-  getDayAgenda,
-  getUserStudyCapacity,
-} from "@/features/planner/service";
+import { getActivePlan, getDayAgenda } from "@/features/planner/service";
 import { RecommendationAdvisorView } from "./components/recommendation-advisor-view";
 
 export default async function PlannerRecommendationsPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ supabase, user }, profile] = await Promise.all([
+    getRequestUser(),
+    getRequestProfile(),
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  const { dailyAvailableMinutes, targetRoles } = await getUserStudyCapacity(supabase, user.id);
+  const dailyAvailableMinutes = profile?.daily_available_minutes || 120;
+  const targetRoles = profile?.target_roles || ["Java Backend Developer", "Software Engineer"];
   const activePlan = await getActivePlan(supabase, user.id);
   const todayStr = new Date().toISOString().slice(0, 10);
-  const agenda = await getDayAgenda(supabase, user.id, todayStr, activePlan?.id);
+  const agenda = await getDayAgenda(supabase, user.id, todayStr, activePlan?.id, dailyAvailableMinutes);
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">

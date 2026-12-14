@@ -435,6 +435,16 @@ export async function syncGrind75Action(): Promise<ActionResult<SyncResult>> {
 
   const result = await syncGrind75Collection(supabase, user.id)
   revalidatePath('/dsa')
+  revalidatePath('/dashboard')
+  revalidatePath('/planner')
+
+  if (result.errors.length > 0) {
+    return {
+      success: false,
+      error: `Grind 75 sync failed (${result.errors.length} error${result.errors.length === 1 ? '' : 's'}): ${result.errors[0]}`,
+    }
+  }
+
   return { success: true, data: result }
 }
 

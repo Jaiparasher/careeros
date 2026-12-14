@@ -1,29 +1,24 @@
 import * as React from "react";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestProfile, getRequestUser } from "@/lib/supabase/server";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
+
+async function AppHeader({ userEmail }: { userEmail?: string }) {
+  const profile = await getRequestProfile();
+  return <Header userEmail={userEmail} displayName={profile?.display_name} />;
+}
 
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { user } = await getRequestUser();
 
   if (!user) {
     redirect("/login");
   }
-
-  // Fetch user profile if exists
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("display_name")
-    .eq("id", user.id)
-    .single();
 
   return (
     <div className="flex min-h-screen bg-neutral-950 text-neutral-100 font-sans">
@@ -32,7 +27,9 @@ export default async function AppLayout({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <Header userEmail={user.email} displayName={profile?.display_name} />
+        <React.Suspense fallback={<Header userEmail={user.email} />}>
+          <AppHeader userEmail={user.email} />
+        </React.Suspense>
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
           {children}
         </main>

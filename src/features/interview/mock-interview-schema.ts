@@ -1,4 +1,17 @@
 import { z } from "zod";
+import {
+  parseScore,
+  type EvaluationFeedback,
+  type MockInterviewQuestion,
+  type MockInterviewSession,
+} from "./interview-types";
+
+export {
+  parseScore,
+  type EvaluationFeedback,
+  type MockInterviewQuestion,
+  type MockInterviewSession,
+};
 
 export const interviewTypeEnum = z.enum([
   "Technical",
@@ -16,6 +29,16 @@ export const createMockInterviewSchema = z.object({
   skills: z.array(z.string().trim()).optional().default([]),
   difficulty: interviewDifficultyEnum.default("medium"),
   questionCount: z.coerce.number().int().min(1).max(15).default(5),
+  focusQuestionId: z.string().uuid("Invalid question ID").optional(),
+  focusCategory: z.string().trim().max(100).optional(),
+});
+
+export const saveDraftAnswerSchema = z.object({
+  sessionId: z.string().uuid("Invalid session ID"),
+  questionId: z.string().uuid("Invalid question ID"),
+  answer: z
+    .string()
+    .max(5000, "Answer cannot exceed 5,000 characters"),
 });
 
 export const submitAnswerSchema = z.object({
@@ -27,7 +50,52 @@ export const submitAnswerSchema = z.object({
     .optional()
     .default(""),
   skip: z.boolean().optional().default(false),
+  deferFinalize: z.boolean().optional().default(false),
 });
+
+export const submitFollowUpSchema = z.object({
+  sessionId: z.string().uuid("Invalid session ID"),
+  questionId: z.string().uuid("Invalid question ID"),
+  followUpQuestion: z
+    .string()
+    .trim()
+    .min(3, "Follow-up question is required")
+    .max(1000, "Follow-up question is too long"),
+  followUpAnswer: z
+    .string()
+    .trim()
+    .min(1, "Please provide your follow-up explanation")
+    .max(5000, "Follow-up answer cannot exceed 5,000 characters"),
+  finalizeAfter: z.boolean().optional().default(false),
+});
+
+export const followUpFeedbackSchema = z.object({
+  followUpScore: z.number().int().min(1).max(5),
+  handledWell: z.boolean(),
+  coachFeedback: z.string().trim().min(1),
+  keyTakeaway: z.string().trim().min(1),
+});
+
+export const transcribeAudioSchema = z.object({
+  sessionId: z.string().uuid("Invalid session ID"),
+  questionId: z.string().uuid("Invalid question ID"),
+  audioBase64: z
+    .string()
+    .trim()
+    .min(16, "Recorded audio clip is empty.")
+    .max(6_000_000, "Audio recording exceeds the maximum upload limit."),
+  mimeType: z
+    .string()
+    .trim()
+    .regex(
+      /^audio\/(webm|ogg|mp4|mpeg|wav|aac|flac)(;\s*codecs=[^;\s]+)?$/i,
+      "Unsupported recorded audio format."
+    ),
+});
+
+export type FollowUpFeedback = z.infer<typeof followUpFeedbackSchema>;
+export type SubmitFollowUpInput = z.input<typeof submitFollowUpSchema>;
+export type TranscribeAudioInput = z.input<typeof transcribeAudioSchema>;
 
 export const retryEvaluationSchema = z.object({
   sessionId: z.string().uuid("Invalid session ID"),
@@ -57,77 +125,5 @@ export const evaluationFeedbackSchema = z.object({
 
 export type CreateMockInterviewInput = z.input<typeof createMockInterviewSchema>;
 export type SubmitAnswerInput = z.input<typeof submitAnswerSchema>;
+export type SaveDraftAnswerInput = z.input<typeof saveDraftAnswerSchema>;
 export type RetryEvaluationInput = z.input<typeof retryEvaluationSchema>;
-export type EvaluationFeedback = z.infer<typeof evaluationFeedbackSchema>;
-
-export interface MockInterviewQuestion {
-  id: string;
-  user_id: string;
-  session_id: string;
-  sequence_number: number;
-  question_text: string;
-  user_answer: string | null;
-  technical_correctness: number | null;
-  completeness: number | null;
-  clarity: number | null;
-  practical_depth: number | null;
-  tradeoff_awareness: number | null;
-  strengths: string | null;
-  gaps: string | null;
-  improved_answer: string | null;
-  follow_up_question: string | null;
-  created_at: string;
-  // Extended fields
-  question_bank_id?: string | null;
-  skill_name?: string | null;
-  topic?: string | null;
-  difficulty?: string | null;
-  score?: number | null;
-  incorrect_statements?: string | null;
-  clarity_assessment?: string | null;
-  depth_assessment?: string | null;
-  improvement_advice?: string | null;
-  follow_up_questions_json?: string[] | null;
-  evaluation_status?: "pending" | "evaluating" | "evaluated" | "skipped" | "failed";
-  evaluated_at?: string | null;
-}
-
-export interface MockInterviewSession {
-  id: string;
-  user_id: string;
-  category: string;
-  difficulty: string;
-  duration_target_minutes: number | null;
-  status: "in_progress" | "completed" | "abandoned";
-  provider: string | null;
-  model: string | null;
-  prompt_version: string | null;
-  overall_feedback: string | null;
-  started_at: string;
-  completed_at: string | null;
-  created_at: string;
-  // Extended fields
-  interview_type?: string;
-  selected_skills?: string[];
-  total_questions?: number;
-  overall_score?: number | null;
-  summary_json?: {
-    overallPercentage: number;
-    attemptedCount: number;
-    skippedCount: number;
-    unansweredCount: number;
-    skillBreakdown: {
-      skill: string;
-      averageScore: number;
-      questionCount: number;
-    }[];
-    strongAreas: string[];
-    weakAreas: string[];
-    recommendedRevisions: {
-      topic: string;
-      skill: string;
-      reason: string;
-    }[];
-  } | null;
-  questions?: MockInterviewQuestion[];
-}

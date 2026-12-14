@@ -1,0 +1,96 @@
+\documentclass[letterpaper,11pt]{article}
+\usepackage{latexsym}
+\usepackage[empty]{fullpage}
+\usepackage{titlesec}
+\usepackage{marvosym}
+\usepackage[usenames,dvipsnames]{color}
+\usepackage{verbatim}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage[english]{babel}
+\usepackage{tabularx}
+\usepackage{sourcesanspro}
+\usepackage{fontawesome5}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{multicol}
+\usepackage{parskip}
+\usepackage{setspace}
+\usepackage{ragged2e}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{changepage}
+\usepackage{ifthen}
+\usepackage{etoolbox}
+\usepackage{xparse}
+\usepackage{environ}
+\usepackage{calc}
+\usepackage{xifthen}
+\usepackage{ifmtarg}
+\usepackage{tikz}
+\usetikzlibrary{calc,positioning,shapes,shapes.geometric,shapes.misc,shapes.arrows,shapes.multipart,shapes.symbols,arrows,arrows.meta,backgrounds,fit,decorations,decorations.markings,decorations.pathmorphing,decorations.pathreplacing,decorations.shapes,decorations.text,svg.path,patterns,patterns.meta,shadings,shadows,fadings,trees,matrix,chains,quotes,angles,intersections,scopes,through,topaths,bending}
+\usepackage{tikzpagenodes}
+\usepackage{paracol}
+\usepackage{framed}
+\usepackage{tcolorbox}
+\usepackage{multirow}
+\usepackage{colortbl}
+\usepackage{adjustbox}
+\usepackage{soul}
+\usepackage[normalem]{ulem}
+\usepackage{lastpage}
+\usepackage{lmodern}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrulewidth}{0pt}
+\urlstyle{same}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+\titleformat{\section}{\vspace{-4pt}\scshape\raggedright\large}{}{0em}{}[\color{black}\titlerule \vspace{-5pt}]
+\begin{document}
+\begin{center}
+  \textbf{\Huge \scshape Seed Document} \\ \vspace{2pt}
+  \small \faPhone* 555-019-2834 $|$ \faEnvelope \href{mailto:seed@example.com}{\underline{seed@example.com}} $|$
+  \faLinkedin \href{https://linkedin.com}{\underline{linkedin}} $|$
+  \faGithub \href{https://github.com}{\underline{github}} \faGlobe \faMapMarker* \faLink
+\end{center}
+\section{Section One}
+\small{Plain \textbf{Bold} \textit{Italic} \emph{Emph} \textsc{SmallCaps} \textbf{\textit{BoldItalic}} \texttt{Mono} \underline{Underline}}
+\tiny{$|$ $\bullet$} \scriptsize{$x_i^2 + y^2 \mid \bullet \rightarrow \sim \times \le \ge \sum$} \small{$|$ $\bullet$ $\sim$ $\times$} $|$ $\bullet$ $\sum_{i=1}^n x_i \langle a,b \rangle$
+\begin{itemize}[leftmargin=0.15in, label={}]
+  \small{\item{\textbf{Group}{: A, B, C} $|$ \emph{Detail}}}
+\end{itemize}
+\begin{itemize}[leftmargin=0.15in, label=\textbullet]
+  \item First bullet with \textbf{bold} and \emph{emphasis}
+\end{itemize}
+\begin{itemize}
+  \item Default bullet
+\end{itemize}
+\begin{tabular*}{0.95\textwidth}[t]{l@{\extracolsep{\fill}}r}
+  \textbf{Left} & Right \\
+  \textit{\small SubLeft} & \textit{\small SubRight} \\
+\end{tabular*}
+\begin{tabularx}{0.95\textwidth}{lX}
+  Col1 & Col2 \\
+\end{tabularx}
+\includegraphics[width=10pt]{seed.png}
+\begin{tikzpicture}[remember picture]
+  \node[draw,circle,inner sep=1pt] (n1) {A};
+  \node[right=4pt of n1] (n2) {B};
+  \draw[-{Stealth}] (n1) -- (n2);
+  \fill svg {M 0 0 L 4 0 L 4 4 Z};
+\end{tikzpicture}
+\begin{tcolorbox}Box\end{tcolorbox}
+\begin{paracol}{2}Left\switchcolumn Right\end{paracol}
+\ul{ul} \sout{sout} \pageref{LastPage}
+\newpage
+Page 2
+\end{document}

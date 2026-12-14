@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestUser } from "@/lib/supabase/server";
 import { ResumeJdAnalysisService } from "@/features/resumes/ai-analysis-service";
 import { getResumeApplicationOptions } from "@/features/resumes/service";
 import { AiAnalysisReport } from "../../components/ai-analysis-report";
@@ -11,11 +11,10 @@ interface PageProps {
 }
 
 export default async function ResumeAnalysisDetailPage({ params }: PageProps) {
-  const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ id }, { supabase, user }] = await Promise.all([
+    params,
+    getRequestUser(),
+  ]);
 
   if (!user) {
     redirect("/login");

@@ -107,9 +107,13 @@ export async function getDayAgenda(
   supabase: SupabaseClient,
   userId: string,
   dateStr: string,
-  planId?: string
+  planId?: string,
+  dailyAvailableMinutesOverride?: number | null
 ): Promise<DayAgendaResult> {
-  const { dailyAvailableMinutes } = await getUserStudyCapacity(supabase, userId);
+  const dailyAvailableMinutes =
+    typeof dailyAvailableMinutesOverride === "number" && dailyAvailableMinutesOverride > 0
+      ? dailyAvailableMinutesOverride
+      : (await getUserStudyCapacity(supabase, userId)).dailyAvailableMinutes;
 
   let query = supabase
     .from("study_tasks")
@@ -258,14 +262,20 @@ export async function acceptSprintPlan(
   durationDays: 30 | 45 | 60,
   startDateStr?: string
 ): Promise<StudyPlanRecord> {
-  // 1. Ensure Grind 75 questions are synced in dsa_questions table
-  await syncGrind75Collection(supabase, userId);
+  // 1. Ensure Grind 75 questions are synced in dsa_questions table without losing existing plans
+  const syncResult = await syncGrind75Collection(supabase, userId);
+  if (syncResult.errors.length > 0) {
+    throw new Error(
+      `Failed to sync Grind 75 collection before creating sprint: ${syncResult.errors[0]}`
+    );
+  }
 
-  // 2. Fetch existing Grind 75 questions
+  // 2. Fetch existing non-archived Grind 75 questions
   const { data: dsaQuestions, error: dsaErr } = await supabase
     .from("dsa_questions")
     .select("id, title, collection_order")
     .eq("user_id", userId)
+    .is("archived_at", null)
     .not("collection_order", "is", null);
 
   if (dsaErr) {
@@ -280,12 +290,16 @@ export async function acceptSprintPlan(
   });
 
   // 3. Fetch interview questions to attach as daily study questions
-  const { data: interviewQuestions } = await supabase
+  const { data: interviewQuestions, error: iqErr } = await supabase
     .from("interview_question_bank")
     .select("id, question_title, skill_slug, topic")
     .eq("user_id", userId)
     .eq("is_active", true)
     .limit(100);
+
+  if (iqErr) {
+    throw new Error(`Failed to query interview question bank: ${iqErr.message}`);
+  }
 
   const interviewPool = interviewQuestions || [];
 
@@ -301,21 +315,27 @@ export async function acceptSprintPlan(
   const startsOn = schedule.days[0]!.date;
   const targetEndsOn = schedule.days[schedule.days.length - 1]!.date;
 
-  // 4. Archive any existing active plans for this user
-  await supabase
+  // 4. Snapshot existing active plan IDs WITHOUT archiving them yet so failures never destroy current plans
+  const { data: previousActiveRows, error: prevActiveErr } = await supabase
     .from("study_plans")
-    .update({ status: "archived", updated_at: new Date().toISOString() })
+    .select("id")
     .eq("user_id", userId)
     .eq("status", "active");
 
-  // 5. Insert new active study plan
+  if (prevActiveErr) {
+    throw new Error(`Failed to verify existing active sprint plans: ${prevActiveErr.message}`);
+  }
+
+  const previousActivePlanIds = (previousActiveRows || []).map((row) => String(row.id));
+
+  // 5. Stage new study plan as 'draft' while inserting all child tasks
   const planPayload = {
     user_id: userId,
     name: `${durationDays}-Day Technical Interview Sprint`,
     plan_type: durationDays === 30 ? "30_day_sprint" : "priority_extension",
     starts_on: startsOn,
     target_ends_on: targetEndsOn,
-    status: "active",
+    status: "draft",
     daily_available_minutes: dailyAvailableMinutes,
     settings: {
       durationDays,
@@ -335,12 +355,25 @@ export async function acceptSprintPlan(
     throw new Error(`Failed to create study plan: ${planErr?.message}`);
   }
 
-  // 6. Generate tasks for all days
+  const rollbackStagedPlan = async () => {
+    await supabase
+      .from("study_tasks")
+      .delete()
+      .eq("user_id", userId)
+      .eq("study_plan_id", plan.id);
+    await supabase
+      .from("study_plans")
+      .delete()
+      .eq("id", plan.id)
+      .eq("user_id", userId);
+  };
+
+  // 6. Generate tasks matching preview counts & estimated_minutes 1:1
   const tasksToInsert: Record<string, unknown>[] = [];
   let interviewIdx = 0;
 
   for (const day of schedule.days) {
-    // 6a. Grind 75 questions for this day
+    // 6a. Grind 75 questions for this day (25m each)
     for (const order of day.grindProblemOrders) {
       const dsaProblem = dsaByOrder.get(order);
       tasksToInsert.push({
@@ -357,7 +390,7 @@ export async function acceptSprintPlan(
       });
     }
 
-    // 6b. Daily interview question or review topic
+    // 6b. Daily review checkpoint OR interview questions using exact preview duration
     if (day.isReviewDay) {
       tasksToInsert.push({
         user_id: userId,
@@ -366,13 +399,12 @@ export async function acceptSprintPlan(
         description: "Review missed problems, reinforce answer rubrics, and update spaced revisions.",
         category: "interview",
         planned_for: day.date,
-        estimated_minutes: 40,
+        estimated_minutes: day.reviewMinutes,
         priority: "high",
         status: "pending",
       });
     } else {
-      // Pick 2 relevant interview questions from the pool
-      for (let k = 0; k < 2; k++) {
+      for (let k = 0; k < day.interviewQuestionCount; k++) {
         if (interviewPool.length > 0) {
           const iq = interviewPool[interviewIdx % interviewPool.length]!;
           interviewIdx++;
@@ -384,7 +416,19 @@ export async function acceptSprintPlan(
             description: `Review rubric points and test self-explanation for ${iq.topic}.`,
             category: "interview_question",
             planned_for: day.date,
-            estimated_minutes: 15,
+            estimated_minutes: day.interviewQuestionMinutes,
+            priority: "normal",
+            status: "pending",
+          });
+        } else {
+          tasksToInsert.push({
+            user_id: userId,
+            study_plan_id: plan.id,
+            title: `Technical Concept Practice (${k + 1}/${day.interviewQuestionCount}): ${day.focusTopic}`,
+            description: `Practice verbal explanation and core trade-offs for ${day.focusTopic}.`,
+            category: "interview_question",
+            planned_for: day.date,
+            estimated_minutes: day.interviewQuestionMinutes,
             priority: "normal",
             status: "pending",
           });
@@ -392,7 +436,7 @@ export async function acceptSprintPlan(
       }
     }
 
-    // 6c. Daily reflection & review task
+    // 6c. Daily reflection & review task using exact preview recapMinutes
     tasksToInsert.push({
       user_id: userId,
       study_plan_id: plan.id,
@@ -400,23 +444,59 @@ export async function acceptSprintPlan(
       description: "Note down key learnings, update topic confidence ratings, and review due items.",
       category: "other",
       planned_for: day.date,
-      estimated_minutes: 15,
+      estimated_minutes: day.recapMinutes,
       priority: "normal",
       status: "pending",
     });
   }
 
-  // 7. Insert tasks in batches of 50
+  // 7. Insert tasks in batches of 50 with compensating rollback on failure
   const batchSize = 50;
   for (let i = 0; i < tasksToInsert.length; i += batchSize) {
     const chunk = tasksToInsert.slice(i, i + batchSize);
     const { error: taskErr } = await supabase.from("study_tasks").insert(chunk);
     if (taskErr) {
+      await rollbackStagedPlan();
       throw new Error(`Failed to insert sprint tasks batch: ${taskErr.message}`);
     }
   }
 
-  return plan as StudyPlanRecord;
+  // 8. Archive previously active plans ONLY after staged tasks succeeded, then activate new plan
+  const archivedAt = new Date().toISOString();
+  if (previousActivePlanIds.length > 0) {
+    const { error: archiveErr } = await supabase
+      .from("study_plans")
+      .update({ status: "archived", updated_at: archivedAt })
+      .eq("user_id", userId)
+      .in("id", previousActivePlanIds);
+
+    if (archiveErr) {
+      await rollbackStagedPlan();
+      throw new Error(`Failed to archive prior active sprint plan: ${archiveErr.message}`);
+    }
+  }
+
+  const { data: activatedPlan, error: activateErr } = await supabase
+    .from("study_plans")
+    .update({ status: "active", updated_at: archivedAt })
+    .eq("id", plan.id)
+    .eq("user_id", userId)
+    .select()
+    .single();
+
+  if (activateErr || !activatedPlan) {
+    if (previousActivePlanIds.length > 0) {
+      await supabase
+        .from("study_plans")
+        .update({ status: "active", updated_at: new Date().toISOString() })
+        .eq("user_id", userId)
+        .in("id", previousActivePlanIds);
+    }
+    await rollbackStagedPlan();
+    throw new Error(`Failed to activate new study plan: ${activateErr?.message || "Unknown error"}`);
+  }
+
+  return activatedPlan as StudyPlanRecord;
 }
 
 export async function toggleTaskStatus(

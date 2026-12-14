@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { loginSchema } from "./schema";
+import { loginSchema, formatAuthErrorMessage } from "./schema";
 
 export type AuthActionResult = {
   success: boolean;
@@ -34,7 +34,7 @@ export async function signInAction(
   if (error) {
     return {
       success: false,
-      error: error.message,
+      error: formatAuthErrorMessage(error),
     };
   }
 
@@ -81,7 +81,7 @@ export async function signUpAction(
   if (error) {
     return {
       success: false,
-      error: error.message,
+      error: formatAuthErrorMessage(error),
     };
   }
 

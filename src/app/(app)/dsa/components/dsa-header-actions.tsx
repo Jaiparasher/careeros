@@ -28,6 +28,13 @@ export function DSAHeaderActions() {
         setFeedback({ message: res.error, type: "error" });
       } else {
         const d = res.data;
+        if (d.errors && d.errors.length > 0) {
+          setFeedback({
+            message: `Grind 75 sync failed (${d.errors.length} error(s)): ${d.errors[0]}`,
+            type: "error",
+          });
+          return;
+        }
         const msg = `Grind 75 Synced: ${d.linked} linked, ${d.inserted} inserted, ${d.skipped} already up to date.`;
         setFeedback({ message: msg, type: "success" });
         router.refresh();

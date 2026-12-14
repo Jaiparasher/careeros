@@ -1,0 +1,68 @@
+\documentclass[letterpaper,11pt]{article}
+\usepackage[T1,OT1,TU]{fontenc}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{latexsym}
+\usepackage{marvosym}
+
+% Pre-seed Computer Modern (OT1/OML/OMS/OMX + AMS + latexsym) and default OT1/T1/TU fallback
+% font metrics (TFMs) and Type1 outlines (PFBs) across all optical sizes without overriding
+% math families via lmodern or sourcesanspro.
+\newcommand{\cmTextRun}{%
+  Rm {\textbf{Bx}} {\fontseries{b}\selectfont Bf} {\textit{It}} {\textsl{Sl}} {\textsc{Sc}} \pounds\
+  {\textbf{\textit{Bi}}} {\textbf{\textsl{Bs}}}
+  {\textsf{Sf}} {\textsf{\textit{Si}}} {\textsf{\textsl{Ss}}} {\textsf{\textbf{Sb}}}
+  {\texttt{Tt}} {\texttt{\textit{Ti}}} {\texttt{\textsl{Ts}}} {\texttt{\textsc{Tc}}}%
+}
+
+\newcommand{\cmExplicitFamilyRun}{%
+  {\fontfamily{cmr}\selectfont
+    Rm {\textbf{Bx}} {\fontseries{b}\selectfont Bf} {\textit{It}} {\textsl{Sl}} {\textsc{Sc}} \pounds\
+    {\textbf{\textit{Bi}}} {\textbf{\textsl{Bs}}}}
+  {\fontfamily{cmss}\selectfont
+    Sf {\textbf{Sb}} {\textit{Si}} {\textsl{Ss}} {\fontseries{sbc}\selectfont Sdc}}
+  {\fontfamily{cmtt}\selectfont
+    Tt {\textit{Ti}} {\textsl{Ts}} {\textsc{Tc}}}%
+}
+
+\newcommand{\cmSample}{%
+  \cmTextRun
+  {\fontencoding{OT1}\selectfont \cmTextRun \cmExplicitFamilyRun}
+  {\fontencoding{T1}\selectfont \cmTextRun}
+  \underline{Under}
+  $\mathrm{A}\mathbf{B}\mathit{I}\mathsf{S}\mathtt{T}
+   x_i^2 + y^{a_k} + \alpha\beta\Gamma \le \ge \neq \approx \sim
+   \bullet \cdot \times \mid \langle u, v \rangle
+   \mathcal{O}(n) \mathbb{R} \square \Box \checkmark
+   \left(\frac{a}{b}\right) \sum_{i=1}^{n} \int_0^1$%
+  {\boldmath $v_i + \bullet \sum$}
+  \par
+}
+
+\begin{document}
+\section*{Computer Modern Optical Sizes and Families}
+
+{\tiny \cmSample}
+{\scriptsize \cmSample}
+{\footnotesize \cmSample}
+{\small \cmSample}
+{\normalsize \cmSample}
+{\large \cmSample}
+{\Large \cmSample}
+{\LARGE \cmSample}
+{\huge \cmSample}
+{\Huge \cmSample}
+
+\fontsize{5}{6}\selectfont \cmSample
+\fontsize{6}{7}\selectfont \cmSample
+\fontsize{7}{8.5}\selectfont \cmSample
+\fontsize{8}{9.5}\selectfont \cmSample
+\fontsize{9}{11}\selectfont \cmSample
+\fontsize{10}{12}\selectfont \cmSample
+\fontsize{10.95}{13}\selectfont \cmSample
+\fontsize{12}{14.5}\selectfont \cmSample
+\fontsize{14.4}{17}\selectfont \cmSample
+\fontsize{17.28}{20}\selectfont \cmSample
+\fontsize{20.74}{25}\selectfont \cmSample
+\fontsize{24.88}{30}\selectfont \cmSample
+\end{document}

@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { getRequestUser } from "@/lib/supabase/server";
 import {
   getApplicationById,
   getApplicationActivity,
@@ -16,15 +17,17 @@ interface ApplicationDetailPageProps {
 export default async function ApplicationDetailPage({
   params,
 }: ApplicationDetailPageProps) {
-  const { id } = await params;
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ id }, { supabase, user }] = await Promise.all([
+    params,
+    getRequestUser(),
+  ]);
 
   if (!user) {
     redirect("/login");
+  }
+
+  if (!z.string().uuid().safeParse(id).success) {
+    notFound();
   }
 
   const application = await getApplicationById(supabase, user.id, id);
@@ -33,9 +36,15 @@ export default async function ApplicationDetailPage({
     notFound();
   }
 
-  const [activity, rounds] = await Promise.all([
+  const [activity, rounds, optimizationsResult] = await Promise.all([
     getApplicationActivity(supabase, user.id, id),
     getInterviewRounds(supabase, user.id, id),
+    supabase
+      .from("resume_optimizations")
+      .select("id, target_role, company_name, initial_score, final_score, status, created_at, updated_at")
+      .eq("user_id", user.id)
+      .eq("application_id", id)
+      .order("created_at", { ascending: false }),
   ]);
 
   return (
@@ -43,6 +52,7 @@ export default async function ApplicationDetailPage({
       application={application}
       activity={activity}
       rounds={rounds}
+      optimizations={optimizationsResult.data || []}
     />
   );
 }

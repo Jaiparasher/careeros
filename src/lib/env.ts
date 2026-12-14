@@ -46,4 +46,23 @@ export function getAiConfig() {
   };
 }
 
+export const latexCompilerEnvSchema = z.object({
+  LATEX_COMPILER_WORKER_URL: z.string().url("LATEX_COMPILER_WORKER_URL must be a valid URL").optional(),
+  LATEX_COMPILER_SECRET: z.string().min(16, "LATEX_COMPILER_SECRET must be at least 16 characters").optional(),
+});
+
+export function getLatexCompilerConfig() {
+  const rawUrl = process.env.LATEX_COMPILER_WORKER_URL || process.env.LATEX_COMPILER_URL;
+  const workerUrl = rawUrl?.trim() || undefined;
+  const rawSecret = process.env.LATEX_COMPILER_SECRET || process.env.COMPILER_SECRET;
+  const secret = rawSecret?.trim() || undefined;
+
+  return {
+    workerUrl,
+    secret,
+    isConfigured: Boolean(workerUrl && secret && secret.length >= 16),
+  };
+}
+
+
 

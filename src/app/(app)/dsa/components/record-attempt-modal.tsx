@@ -104,7 +104,7 @@ export function RecordAttemptModal({ questionId, questionTitle }: RecordAttemptM
                     <option value="" disabled>Select outcome</option>
                     <option value="solved_independently">Solved Independently</option>
                     <option value="solved_with_hint">Solved with Hint</option>
-                    <option value="could_not_solve">Could not Solve</option>
+                    <option value="unable_to_solve">Could not Solve</option>
                     <option value="revisited">Revisited</option>
                   </select>
                 </div>

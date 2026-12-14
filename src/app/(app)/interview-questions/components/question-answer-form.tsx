@@ -17,6 +17,7 @@ import {
   Save,
   MessageSquare,
   BookOpen,
+  Mic,
 } from "lucide-react";
 import type { QuestionBankItem } from "@/features/interview/service";
 import { recordQuestionAnswerAction } from "@/features/interview/actions";
@@ -91,8 +92,14 @@ export function QuestionAnswerForm({ question }: QuestionAnswerFormProps) {
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back to Question Bank
         </Link>
-        <div className="flex items-center gap-2 text-xs text-neutral-500">
+        <div className="flex items-center gap-3 text-xs text-neutral-500">
           <span>Source: {question.source_name}</span>
+          <Link
+            href={`/interview?questionId=${encodeURIComponent(question.id)}`}
+            className="inline-flex items-center gap-1 rounded-md border border-indigo-700/70 bg-indigo-950/40 px-2.5 py-1 text-xs font-medium text-indigo-300 hover:bg-indigo-950/70 transition"
+          >
+            <Mic className="h-3 w-3" /> Practice Aloud
+          </Link>
         </div>
       </div>
 

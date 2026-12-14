@@ -1,7 +1,40 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { UpdateModuleProgressInput, UpdateTopicAssessmentInput } from "./schema";
 import catalogData from "../../../seed-data/interview-skills-catalog.json";
-import { calculateCourseProgress } from "@/lib/domain/progress";
+import { summarizeCourseProgress } from "./curriculum";
+
+const LEARNING_MODULE_COLUMNS = [
+  "id",
+  "user_id",
+  "course_key",
+  "module_key",
+  "course_name",
+  "provider",
+  "module_number",
+  "title",
+  "completion_percent",
+  "notes",
+  "resource_url",
+  "last_studied_at",
+  "created_at",
+  "updated_at",
+].join(", ");
+
+const LEARNING_TOPIC_COLUMNS = [
+  "id",
+  "user_id",
+  "name",
+  "category",
+  "priority",
+  "confidence_score",
+  "assessment_status",
+  "interview_ready",
+  "evidence_notes",
+  "last_revised_at",
+  "next_revision_at",
+  "created_at",
+  "updated_at",
+].join(", ");
 
 export interface LearningModule {
   id: string;
@@ -42,12 +75,12 @@ export async function getUserModules(
 ): Promise<LearningModule[]> {
   const { data, error } = await supabase
     .from("learning_modules")
-    .select("*")
+    .select(LEARNING_MODULE_COLUMNS)
     .eq("user_id", userId)
     .order("module_number", { ascending: true });
 
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []) as unknown as LearningModule[];
 }
 
 export interface DashboardModuleSummary {
@@ -90,29 +123,22 @@ export async function getDashboardCourseProgress(
     };
   }
 
-  const modules: DashboardModuleSummary[] = (data ?? []).map((m) => ({
-    module_number: Number(m.module_number),
-    title: String(m.title),
-    completion_percent: Number(m.completion_percent) || 0,
-  }));
-
-  const aggregateProgress = calculateCourseProgress(modules);
-  const completedCount = modules.filter((m) => m.completion_percent >= 100).length;
-  const inProgressCount = modules.filter(
-    (m) => m.completion_percent > 0 && m.completion_percent < 100
-  ).length;
-  const notStartedCount = modules.filter((m) => m.completion_percent <= 0).length;
-  const inProgressModule =
-    modules.find((m) => m.completion_percent > 0 && m.completion_percent < 100) ?? null;
+  const summary = summarizeCourseProgress(
+    (data ?? []) as Array<{
+      module_number: number;
+      title: string;
+      completion_percent: number;
+    }>
+  );
 
   return {
-    modules,
-    aggregateProgress,
-    totalModules: modules.length,
-    completedCount,
-    inProgressCount,
-    notStartedCount,
-    inProgressModule,
+    modules: summary.modules,
+    aggregateProgress: summary.aggregateProgress,
+    totalModules: summary.totalModules,
+    completedCount: summary.completedCount,
+    inProgressCount: summary.inProgressCount,
+    notStartedCount: summary.notStartedCount,
+    inProgressModule: summary.inProgressModule,
     error: null,
   };
 }
@@ -132,11 +158,11 @@ export async function updateModuleProgress(
     })
     .eq("id", input.moduleId)
     .eq("user_id", userId)
-    .select()
+    .select(LEARNING_MODULE_COLUMNS)
     .single();
 
   if (error) throw new Error(error.message);
-  return data;
+  return data as unknown as LearningModule;
 }
 
 export async function getUserTopics(
@@ -145,13 +171,34 @@ export async function getUserTopics(
 ): Promise<LearningTopic[]> {
   const { data, error } = await supabase
     .from("learning_topics")
-    .select("*")
+    .select(LEARNING_TOPIC_COLUMNS)
     .eq("user_id", userId)
     .order("category", { ascending: true })
     .order("name", { ascending: true });
 
   if (error) throw new Error(error.message);
-  return data ?? [];
+  return (data ?? []) as unknown as LearningTopic[];
+}
+
+export async function getQuestionCountsBySkill(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<Record<string, number>> {
+  const { data, error } = await supabase
+    .from("interview_question_bank")
+    .select("skill_slug")
+    .eq("user_id", userId)
+    .eq("is_active", true);
+
+  if (error) throw new Error(error.message);
+
+  const counts: Record<string, number> = {};
+  for (const row of (data ?? []) as Array<{ skill_slug?: string | null }>) {
+    if (!row.skill_slug) continue;
+    const normalized = row.skill_slug.replace(/_/g, "-");
+    counts[normalized] = (counts[normalized] ?? 0) + 1;
+  }
+  return counts;
 }
 
 export async function seedDefaultTopicsIfEmpty(
@@ -159,9 +206,9 @@ export async function seedDefaultTopicsIfEmpty(
   userId: string
 ): Promise<number> {
   const existing = await getUserTopics(supabase, userId);
-  if (existing.length > 0) {
-    return existing.length;
-  }
+  const existingKeys = new Set(
+    existing.map((t) => `${t.category.trim().toLowerCase()}:::${t.name.trim().toLowerCase()}`)
+  );
 
   // Derive unique topics from interview skills catalog
   const topicRows: Array<{
@@ -179,8 +226,11 @@ export async function seedDefaultTopicsIfEmpty(
     for (const skill of cat.skills) {
       for (const topicName of skill.topics) {
         const key = `${cat.name}:::${topicName}`;
+        const normalizedKey = `${cat.name.trim().toLowerCase()}:::${topicName.trim().toLowerCase()}`;
         if (!seen.has(key)) {
           seen.add(key);
+          if (existingKeys.has(normalizedKey)) continue;
+
           const priority: "low" | "medium" | "high" =
             skill.priority === "critical"
               ? "high"
@@ -201,10 +251,29 @@ export async function seedDefaultTopicsIfEmpty(
     }
   }
 
-  const { error } = await supabase.from("learning_topics").insert(topicRows);
-  if (error) throw new Error(error.message);
+  if (topicRows.length === 0) {
+    return existing.length;
+  }
 
-  return topicRows.length;
+  const tableQuery = supabase.from("learning_topics") as unknown as {
+    insert: (rows: typeof topicRows) => Promise<{ error: { code?: string; message: string } | null }>;
+    upsert?: (
+      rows: typeof topicRows,
+      options: { onConflict: string; ignoreDuplicates: boolean }
+    ) => Promise<{ error: { code?: string; message: string } | null }>;
+  };
+
+  const { error } =
+    typeof tableQuery.upsert === "function"
+      ? await tableQuery.upsert(topicRows, {
+          onConflict: "user_id,name,category",
+          ignoreDuplicates: true,
+        })
+      : await tableQuery.insert(topicRows);
+
+  if (error && error.code !== "23505") throw new Error(error.message);
+
+  return existing.length + topicRows.length;
 }
 
 export async function updateTopicAssessment(
@@ -230,17 +299,26 @@ export async function updateTopicAssessment(
   if (input.priority !== undefined) {
     updatePayload.priority = input.priority;
   }
+  if (input.nextRevisionDays !== undefined) {
+    if (input.nextRevisionDays === null) {
+      updatePayload.next_revision_at = null;
+    } else {
+      const nextDate = new Date();
+      nextDate.setUTCDate(nextDate.getUTCDate() + input.nextRevisionDays);
+      updatePayload.next_revision_at = nextDate.toISOString();
+    }
+  }
 
   const { data, error } = await supabase
     .from("learning_topics")
     .update(updatePayload)
     .eq("id", input.topicId)
     .eq("user_id", userId)
-    .select()
+    .select(LEARNING_TOPIC_COLUMNS)
     .single();
 
   if (error) throw new Error(error.message);
-  return data;
+  return data as unknown as LearningTopic;
 }
 
 export async function getLearningStats(supabase: SupabaseClient, userId: string) {

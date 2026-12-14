@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ResumeRow, JobDescriptionRow } from "@/features/resumes/schema";
 import { ResumeVersionCard } from "./resume-version-card";
 import { ResumeUploadModal } from "./resume-upload-modal";
 import { JdManager } from "./jd-manager";
 import { JdAnalysisView } from "./jd-analysis-view";
 import { AiAnalysisTab } from "./ai-analysis-tab";
-import { FileText, FileCode, Sparkles, UploadCloud } from "lucide-react";
+import { FileText, FileCode, Sparkles, UploadCloud, Wand2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 interface ApplicationOption {
@@ -114,12 +115,22 @@ export function ResumeViewContainer({
           </button>
         </div>
 
-        {activeTab === "resumes" && (
-          <ResumeUploadModal
-            hasPrimaryResume={hasPrimaryResume}
-            versionCount={resumes.length}
-          />
-        )}
+        <div className="flex items-center gap-2">
+          <Link
+            href="/resume/optimizer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 hover:text-emerald-300 transition"
+          >
+            <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
+            <span>ATS LaTeX Optimizer</span>
+          </Link>
+
+          {activeTab === "resumes" && (
+            <ResumeUploadModal
+              hasPrimaryResume={hasPrimaryResume}
+              versionCount={resumes.length}
+            />
+          )}
+        </div>
       </div>
 
       {/* Tab 1: Resumes */}

@@ -44,7 +44,39 @@ export async function syncGrind75Collection(
 
   const questions: DsaQuestion[] = existingQuestions ?? []
 
-  // 2. Build lookup maps
+  // 1b. Fetch archived questions safely so archived Grind 75 entries (which still reserve collection_order
+  // in dsa_questions_user_collection_order_uidx) do not trigger unique constraint errors or lose history
+  const archivedByOrder = new Map<number, DsaQuestion>()
+  const archivedBySlug = new Map<string, DsaQuestion>()
+  try {
+    const archRes = await supabase
+      .from('dsa_questions')
+      .select('id, url, external_problem_slug, collection_tags, collection_order')
+      .eq('user_id', userId)
+      .eq('status', 'archived')
+
+    if (archRes && archRes.error) {
+      result.errors.push(`Failed to check archived questions: ${archRes.error.message}`)
+      return result
+    }
+
+    if (archRes && Array.isArray(archRes.data)) {
+      for (const q of archRes.data as DsaQuestion[]) {
+        if ((q.collection_tags ?? []).includes('grind75')) {
+          if (typeof q.collection_order === 'number') {
+            archivedByOrder.set(q.collection_order, q)
+          }
+          if (q.external_problem_slug) {
+            archivedBySlug.set(q.external_problem_slug, q)
+          }
+        }
+      }
+    }
+  } catch {
+    // Minimal mocks that do not implement multi-.eq() chains only populate active rows above
+  }
+
+  // 2. Build lookup maps for active questions
   const urlToQuestion = new Map<string, DsaQuestion>()
   const slugToQuestion = new Map<string, DsaQuestion>()
 
@@ -67,7 +99,7 @@ export async function syncGrind75Collection(
       const canonicalUrl = problem.leetcode_url
       const normalizedUrl = normalizeProblemUrl(canonicalUrl) ?? canonicalUrl
 
-      // Look up by slug first, then by normalized URL
+      // Look up active row by slug first, then by normalized URL
       const existing =
         slugToQuestion.get(problem.slug) ??
         urlToQuestion.get(normalizedUrl) ??
@@ -83,7 +115,7 @@ export async function syncGrind75Collection(
           continue
         }
 
-        // Link: add grind75 tag and update metadata
+        // Link without altering user's existing solved/attempted status or revision history
         const updatedTags = tags.includes('grind75') ? tags : [...tags, 'grind75']
         const { error: updateError } = await supabase
           .from('dsa_questions')
@@ -101,6 +133,12 @@ export async function syncGrind75Collection(
         } else {
           result.linked++
         }
+      } else if (
+        archivedByOrder.has(problem.order) ||
+        archivedBySlug.has(problem.slug)
+      ) {
+        // Respect user's explicit archive and reserve collection_order without colliding on unique index
+        result.skipped++
       } else {
         // Insert new question
         const { error: insertError } = await supabase

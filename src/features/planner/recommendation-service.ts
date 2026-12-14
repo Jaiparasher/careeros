@@ -74,6 +74,7 @@ export class StudyRecommendationService {
     });
 
     const candidates: StudyActionCandidate[] = [];
+    const sourceErrors: string[] = [];
     const seenCandidateTitles = new Set<string>();
     const seenCandidateEntityIds = new Set<string>();
 
@@ -120,8 +121,10 @@ export class StudyRecommendationService {
           metadata: { revisionScheduleId: rev.id, overdueDays },
         });
       }
-    } catch {
-      // DSA revision fetch error handled gracefully
+    } catch (err: unknown) {
+      sourceErrors.push(
+        `Due DSA revisions: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
 
     // 5. Source B: Learning Roadmap Weak or Unassessed Topics
@@ -157,8 +160,10 @@ export class StudyRecommendationService {
           entityId: t.id,
         });
       }
-    } catch {
-      // Topics fetch error handled gracefully
+    } catch (err: unknown) {
+      sourceErrors.push(
+        `Learning topics: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
 
     // 6. Source C: Incomplete Learning Modules
@@ -183,38 +188,53 @@ export class StudyRecommendationService {
           entityId: m.id,
         });
       }
-    } catch {
-      // Modules fetch error handled gracefully
+    } catch (err: unknown) {
+      sourceErrors.push(
+        `Learning modules: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
 
     // 7. Source D: Core Interview Question Bank Concept (if candidate pool has room)
     if (candidates.length < 5) {
       try {
-        const { data: qRows } = await this.supabase
+        const { data: qRows, error: qError } = await this.supabase
           .from("interview_question_bank")
           .select("id, question_title, skill_name, topic, difficulty")
           .eq("user_id", userId)
           .eq("is_active", true)
           .limit(8);
 
-        (qRows || []).forEach((q) => {
-          if (!scheduledInterviewIds.has(q.id)) {
-            addCandidateIfUnique({
-              id: `iq_${q.id}`,
-              type: "interview_question",
-              title: `Interview Defense: ${q.question_title}`,
-              topicOrSkill: q.skill_name,
-              estimatedMinutes: 20,
-              urgencyScore: 35,
-              category: "interview_question",
-              context: `Technical question in ${q.skill_name} (${q.topic}), difficulty: ${q.difficulty}.`,
-              entityId: q.id,
-            });
-          }
-        });
-      } catch {
-        // Question bank query handled gracefully
+        if (qError) {
+          sourceErrors.push(`Interview question bank: ${qError.message}`);
+        } else {
+          (qRows || []).forEach((q) => {
+            if (!scheduledInterviewIds.has(q.id)) {
+              addCandidateIfUnique({
+                id: `iq_${q.id}`,
+                type: "interview_question",
+                title: `Interview Defense: ${q.question_title}`,
+                topicOrSkill: q.skill_name,
+                estimatedMinutes: 20,
+                urgencyScore: 35,
+                category: "interview_question",
+                context: `Technical question in ${q.skill_name} (${q.topic}), difficulty: ${q.difficulty}.`,
+                entityId: q.id,
+              });
+            }
+          });
+        }
+      } catch (err: unknown) {
+        sourceErrors.push(
+          `Interview question bank: ${err instanceof Error ? err.message : String(err)}`
+        );
       }
+    }
+
+    // Never masquerade database errors as "no eligible gaps"
+    if (candidates.length === 0 && sourceErrors.length > 0) {
+      throw new Error(
+        `Unable to load study data for recommendations: ${sourceErrors.join("; ")}`
+      );
     }
 
     // 8. Pass candidate pool to Gemini for intelligent ranking and explanation
@@ -229,6 +249,7 @@ export class StudyRecommendationService {
       advisorHeadline: rankResult.advisorHeadline,
       generationSource: rankResult.generationSource,
       fallbackReason: rankResult.fallbackReason,
+      ...(sourceErrors.length > 0 ? { partialErrors: sourceErrors } : {}),
       dailyAvailableMinutes,
       currentPlannedMinutes,
       remainingCapacityMinutes,

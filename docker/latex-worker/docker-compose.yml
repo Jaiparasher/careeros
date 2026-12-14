@@ -1,0 +1,82 @@
+# CareerOS Isolated Tectonic LaTeX Compiler Worker Deployment Configuration
+# Enforces network isolation (internal: true), CPU, Memory, Process, Disk, Capability, and Read-Only rootfs limits.
+
+services:
+  tectonic-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: careeros-latex-worker:latest
+    container_name: careeros-latex-worker
+    restart: unless-stopped
+    read_only: true
+    user: "1001:1001"
+    environment:
+      - PORT=8080
+      - NODE_ENV=production
+      - TECTONIC_CACHE_DIR=/opt/tectonic-cache
+      - LATEX_COMPILER_SECRET=${LATEX_COMPILER_SECRET:?LATEX_COMPILER_SECRET is required}
+    expose:
+      - "8080"
+    networks:
+      - worker-offline
+    # Resource limits enforced at container runtime:
+    pids_limit: 50
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+          pids: 50
+    # Security hardening: drop all capabilities, prevent privilege escalation
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # Ephemeral memory-backed temporary workspace with size limit (100MB)
+    # noexec prevents execution of any downloaded or created binary in /tmp
+    tmpfs:
+      - /tmp:size=100M,noexec,nosuid,nodev,mode=1777
+
+  # Optional local-dev loopback forwarder for host-run Next.js processes.
+  # Bridges 127.0.0.1:8080 -> tectonic-worker:8080 without giving tectonic-worker
+  # any external network interface or internet route.
+  # Start with: docker compose --profile local-gateway up -d
+  worker-gateway:
+    image: careeros-latex-worker:latest
+    container_name: careeros-latex-worker-gateway
+    profiles:
+      - local-gateway
+    depends_on:
+      - tectonic-worker
+    restart: unless-stopped
+    read_only: true
+    user: "1001:1001"
+    command: ["node", "/app/gateway.js"]
+    environment:
+      - GATEWAY_PORT=8080
+      - WORKER_TARGET_HOST=tectonic-worker
+      - WORKER_TARGET_PORT=8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - worker-offline
+      - host-loopback
+    pids_limit: 32
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+          pids: 32
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  worker-offline:
+    driver: bridge
+    internal: true
+  host-loopback:
+    driver: bridge

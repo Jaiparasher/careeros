@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -8,18 +9,24 @@ import { Input } from "@/components/ui/input";
 import { CheckCircle2, Clock, BookOpen, AlertCircle, Save } from "lucide-react";
 import { updateModuleProgressAction } from "@/features/learning/actions";
 import type { LearningModule } from "@/features/learning/service";
+import { SeedLearningButton } from "./learning-controls";
 
 interface ModuleListProps {
   initialModules: LearningModule[];
 }
 
 export function ModuleList({ initialModules }: ModuleListProps) {
+  const router = useRouter();
   const [modules, setModules] = useState<LearningModule[]>(initialModules);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editPercent, setEditPercent] = useState<number>(0);
   const [editNotes, setEditNotes] = useState<string>("");
   const [isPending, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setModules(initialModules);
+  }, [initialModules]);
 
   const mean =
     modules.length > 0
@@ -55,12 +62,32 @@ export function ModuleList({ initialModules }: ModuleListProps) {
         )
       );
       setEditingId(null);
+      router.refresh();
     });
+  }
+
+  if (modules.length === 0) {
+    return (
+      <Card className="border-neutral-800 bg-neutral-900 text-neutral-100 p-8 text-center space-y-4">
+        <BookOpen className="h-8 w-8 text-amber-400 mx-auto" />
+        <div>
+          <h3 className="text-base font-semibold text-neutral-100">
+            No Course Modules Seeded Yet
+          </h3>
+          <p className="text-xs text-neutral-400 max-w-md mx-auto mt-1">
+            Initialize your 20 Coding Shuttle modules from the verified baseline without overwriting any existing records.
+          </p>
+        </div>
+        <div>
+          <SeedLearningButton kind="modules" label="Initialize Course Modules" />
+        </div>
+      </Card>
+    );
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between bg-neutral-900 border border-neutral-800 rounded-lg p-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-neutral-900 border border-neutral-800 rounded-lg p-4">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
             Average Course Progress
@@ -69,10 +96,10 @@ export function ModuleList({ initialModules }: ModuleListProps) {
             {mean.toFixed(2)}%
           </div>
           <p className="text-xs text-neutral-400 mt-0.5">
-            Preserving Coding Shuttle 20-module baseline (Initial: 40.55%).
+            Arithmetic mean across {modules.length} tracked course modules.
           </p>
         </div>
-        <div className="w-48 bg-neutral-800 rounded-full h-2.5 overflow-hidden">
+        <div className="w-full sm:w-48 bg-neutral-800 rounded-full h-2.5 overflow-hidden">
           <div
             className="bg-amber-500 h-2.5 rounded-full transition-all duration-300"
             style={{ width: `${Math.min(100, Math.max(0, mean))}%` }}
@@ -101,7 +128,7 @@ export function ModuleList({ initialModules }: ModuleListProps) {
             >
               <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-mono font-bold text-amber-400 bg-amber-950/50 px-2 py-0.5 rounded border border-amber-900">
                       Module {m.module_number}
                     </span>
@@ -126,6 +153,7 @@ export function ModuleList({ initialModules }: ModuleListProps) {
                           max="100"
                           step="1"
                           value={editPercent}
+                          aria-label={`Progress slider for Module ${m.module_number}`}
                           onChange={(e) => setEditPercent(Number(e.target.value))}
                           className="flex-1 accent-amber-500"
                         />
@@ -134,6 +162,7 @@ export function ModuleList({ initialModules }: ModuleListProps) {
                           min="0"
                           max="100"
                           value={editPercent}
+                          aria-label={`Progress percentage for Module ${m.module_number}`}
                           onChange={(e) =>
                             setEditPercent(
                               Math.min(100, Math.max(0, Number(e.target.value)))
@@ -145,6 +174,7 @@ export function ModuleList({ initialModules }: ModuleListProps) {
                       <Input
                         type="text"
                         placeholder="Add module notes (optional)..."
+                        aria-label={`Notes for Module ${m.module_number}`}
                         value={editNotes}
                         onChange={(e) => setEditNotes(e.target.value)}
                         className="h-7 text-xs bg-neutral-800 border-neutral-700 text-neutral-100"

@@ -28,7 +28,7 @@ export function Header({ userEmail, displayName }: HeaderProps) {
 
         <div className="flex items-center gap-2">
           <span className="text-sm font-semibold text-neutral-100 hidden sm:inline">
-            Personal Preparation Workspace
+            Java Backend Preparation
           </span>
         </div>
       </div>
@@ -68,7 +68,7 @@ export function Header({ userEmail, displayName }: HeaderProps) {
             className="fixed inset-y-0 left-0 w-64 bg-neutral-950 shadow-2xl flex flex-col z-50"
             onClick={(e) => e.stopPropagation()}
           >
-            <Sidebar />
+            <Sidebar className="h-full" onNavigate={() => setMobileMenuOpen(false)} />
           </div>
         </div>
       )}

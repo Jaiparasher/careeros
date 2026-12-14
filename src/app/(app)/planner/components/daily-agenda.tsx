@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -34,10 +34,12 @@ interface DailyAgendaProps {
 export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const currentDate = new Date(agenda.date);
 
   function navigateDay(offsetDays: number) {
+    setActionError(null);
     const next = new Date(currentDate);
     next.setDate(next.getDate() + offsetDays);
     const dateStr = next.toISOString().slice(0, 10);
@@ -45,20 +47,38 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
   }
 
   function handleToggle(taskId: string, currentCompleted: boolean) {
+    setActionError(null);
     startTransition(async () => {
-      await toggleTaskAction({ taskId, completed: !currentCompleted });
-      router.refresh();
+      try {
+        const res = await toggleTaskAction({ taskId, completed: !currentCompleted });
+        if (!res.success) {
+          setActionError(res.error || "Failed to update task status.");
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : "Failed to update task status.");
+      }
     });
   }
 
   function handleRescheduleTomorrow(taskId: string) {
+    setActionError(null);
     const tomorrow = new Date(currentDate);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const dateStr = tomorrow.toISOString().slice(0, 10);
 
     startTransition(async () => {
-      await rescheduleTaskAction({ taskId, newDate: dateStr });
-      router.refresh();
+      try {
+        const res = await rescheduleTaskAction({ taskId, newDate: dateStr });
+        if (!res.success) {
+          setActionError(res.error || "Failed to reschedule task.");
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : "Failed to reschedule task.");
+      }
     });
   }
 
@@ -176,6 +196,24 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
 
       {/* Daily Tasks Checklist */}
       <div className="space-y-3">
+        {actionError && (
+          <div
+            role="alert"
+            className="rounded-lg border border-red-800/80 bg-red-950/50 px-4 py-2.5 text-xs text-red-200 flex items-center justify-between gap-3"
+          >
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
+              <span>{actionError}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="text-red-300 hover:text-white underline shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         <div className="flex items-center justify-between px-1">
           <h3 className="text-sm font-semibold text-neutral-200">
             Scheduled Tasks ({agenda.tasks.length})

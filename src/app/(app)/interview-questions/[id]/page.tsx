@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { getRequestUser } from "@/lib/supabase/server";
 import { getQuestionById } from "@/features/interview/service";
 import { QuestionAnswerForm } from "../components/question-answer-form";
 import { ArrowLeft, HelpCircle } from "lucide-react";
@@ -12,17 +13,18 @@ interface QuestionDetailPageProps {
 }
 
 export default async function QuestionDetailPage({ params }: QuestionDetailPageProps) {
-  const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ id }, { supabase, user }] = await Promise.all([
+    params,
+    getRequestUser(),
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  const question = await getQuestionById(supabase, user.id, id);
+  const question = z.string().uuid().safeParse(id).success
+    ? await getQuestionById(supabase, user.id, id)
+    : null;
 
   if (!question) {
     return (

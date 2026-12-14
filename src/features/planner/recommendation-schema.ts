@@ -65,6 +65,7 @@ export interface RecommendationSessionResult {
   advisorHeadline: string;
   generationSource: RecommendationSource;
   fallbackReason?: string | null;
+  partialErrors?: string[];
   dailyAvailableMinutes: number;
   currentPlannedMinutes: number;
   remainingCapacityMinutes: number;

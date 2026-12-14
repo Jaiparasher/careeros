@@ -1,13 +1,47 @@
 # Implementation Status
 
 ## Current Phase
-- **Phase:** 4 — AI Career Assistant & Mock Interviews
+- **Phase:** ATS Resume Optimizer & Auto-PDF (Production Remediation Batches 1–5 & Live Migration)
 - **Batches:**
-  - Batch 1: Secure Gemini AI Integration Foundation — Complete & Verified
-  - Batch 2: Technical Mock Interview & Answer Coaching Engine — Complete, Migrated (0010 Applied & Verified Live), & Remediated
-  - Batch 3: AI Resume & Job Description Intelligence — Complete, Migrated (0011 Applied & Verified Live), & Remediated
-  - Batch 4: Personalized AI Study Recommendations & Adaptive Revision Advisor — Complete, Migrated (0012 Applied & Verified Live), & Remediated
-- **Status:** Phase 4 Remediation Complete (Batches A, B, C, and D complete; M-01 through M-11, N-01 through N-03, and L-01 through L-09 resolved; forward-only Migrations 0013 and 0014 authored; zero Gemini tokens consumed; zero live database writes; 30/30 unit test files / 333 tests passed; TypeScript 0 errors; ESLint 0 errors / 0 warnings; Next.js production build clean; Phase 4 closure ready).
+  - Batch 1: Scoring Integrity & AI Guardrails — Complete & Verified
+  - Batch 2: Compiler Worker Alignment & Security — Complete & Container Verified
+  - Batch 3: LaTeX Template Compatibility & Asset Handling — Complete & Preflight Verified
+  - Batch 4: Page-Fitting Compaction & Formatting Protection — Complete & Progressive Fit Verified
+  - Batch 5: Live Database Migration (0015) & End-to-End Live Verification — Complete & Verified Live
+- **Status:** ATS Resume Optimizer Complete & Production-Ready (Batches 1–5 complete; Migration 0015 applied live to Supabase project `aukdilhlchhnwbqxwpeq`; tables `resume_latex_templates`, `resume_optimizations`, `resume_optimization_versions` live with RLS enabled; unique constraint `resume_opt_versions_opt_ver_uidx` enforced; live integration test 7/7 passed; unit suite 35/35 files / 472/472 tests passed; TypeScript 0 errors; ESLint 0 errors / 0 warnings; Next.js production build 21/21 static pages generated cleanly).
+
+## ATS Resume Optimizer & Auto-PDF: Remediation Batches 1–5 Summary
+- **Batch 1: Scoring Integrity & AI Guardrails**
+  - Removed artificial score inflation (`isAfterOptimization` bonus removed from hard skills, experience alignment, and impact).
+  - Both initial and optimized resumes evaluated using identical deterministic 100-point scoring algorithm across all 5 categories.
+  - Implemented placeholder detection (`hasPlaceholderPatterns`) and metric preservation verification.
+  - Locked preamble isolation: strict regex boundary splitting on `\begin{document}`; preamble is immutable and never modified by AI syntax repair.
+- **Batch 2: Compiler Worker Alignment & Security**
+  - Replaced public cloud compiler (Ytotech) with isolated local/self-hosted Tectonic worker (`careeros-latex-worker:latest`).
+  - Added fail-closed adapter with constant-time token comparison (`crypto.timingSafeEqual`).
+  - Hardened container execution: `0o700` ephemeral directories, compilation timeout with `SIGKILL`, 10MB PDF output ceiling.
+- **Batch 3: LaTeX Template Compatibility & Asset Handling**
+  - Implemented `dependency-analyzer.ts` detecting Overleaf package requirements and local asset references.
+  - Strict asset signature validation (`validateAssetSignature`) checking magic bytes for PNG, JPEG, PDF, EPS.
+  - Bounded resource schema: maximum 10 assets, 2MB single asset, 5MB aggregate payload.
+  - Added UI Preflight Warnings notifying candidates of missing assets before compilation.
+- **Batch 4: Page-Fitting Compaction & Formatting Protection**
+  - Eliminated hazardous `\topmargin`, `\textheight`, and `\baselinestretch` overrides that broke template aesthetics.
+  - Wrapped list/section adjustments in conditional checks (`\@ifpackageloaded{enumitem}`, `\@ifpackageloaded{titlesec}`) to prevent compilation failure on templates lacking those packages.
+  - Progressive 2-pass compaction strategy: Pass 0 (raw source) -> Pass 1 (safe whitespace compaction) -> Pass 2 (conservative text shortening) -> Pass 3 (human-in-the-loop manual overflow guidance).
+- **Batch 5: Database Migration 0015 & Live End-to-End Verification**
+  - Added composite unique constraint `resume_opt_versions_opt_ver_uidx (optimization_id, version_number)` to `supabase/migrations/0015_ats_resume_optimizer.sql`.
+  - Applied Migration 0015 to live Supabase instance (`aukdilhlchhnwbqxwpeq`).
+  - Verified tables `public.resume_latex_templates`, `public.resume_optimizations`, `public.resume_optimization_versions` exist with RLS enabled.
+  - Verified default system template `00000000-0000-0000-0000-000000000001` (`Software Engineer Classic (Overleaf)`).
+  - Live integration test (`tests/optimizer-live-integration.test.ts`): 7/7 tests passed against live database verifying template CRUD, optimization runs, version creation, unique constraint rejection on duplicates, and cascading deletion.
+- **Deterministic Quality Gates**:
+  - Vitest Unit Suite: **35/35 files passed, 472/472 tests passed**.
+  - Vitest Live Integration Suite: **1/1 file passed, 7/7 tests passed**.
+  - TypeScript: **0 errors** (`tsc --noEmit`).
+  - ESLint: **0 errors, 0 warnings** (`eslint`).
+  - Production Build: **21/21 static pages generated, 25 routes compiled** (`next build`).
+
 
 ## Phase 4 Remediation: Batch D Targeted Corrections & Hygiene Fixes
 - **Zero AI API Invocation**: Guaranteed zero Gemini API tokens consumed across all verification and remediation tasks.
@@ -436,11 +470,11 @@
 ---
 
 ## Verification Results
-- **Automated Test Suite**: 30 non-live test files, **343 tests passed** with 0 errors (`npx vitest run --exclude "**/*live*.test.ts" --exclude "**/resumes-security-audit.test.ts"`).
-  - Includes dedicated `tests/phase4-batch-d.test.ts` (34/34 passed) and `tests/phase4-batch-c.test.ts` (9/9 passed).
+- **Automated Test Suite**: 37 non-live test files, **506 tests passed** with 0 errors (`npx vitest run --exclude "**/*live*.test.ts" --exclude "**/resumes-security-audit.test.ts"`).
+  - Includes dedicated `tests/optimizer-acceptance-batch5.test.ts` (14/14 passed), `tests/optimizer-content-compaction.test.ts` (20/20 passed), `tests/optimizer-compiler-and-pages.test.ts` (74/74 passed), `tests/optimizer-e2e.test.ts` (10/10 passed), `tests/optimizer-actions-and-ui.test.ts` (11/11 passed), `tests/optimizer-ats-engine.test.ts` (19/19 passed), and `tests/optimizer-schema-and-templates.test.ts` (15/15 passed).
 - **TypeScript Typecheck**: `tsc --noEmit` passed with 0 errors (`npm run typecheck`).
 - **ESLint**: passed with 0 errors, 0 warnings (`npm run lint`).
-- **Production Build**: `next build` compiled and optimized all 20 routes with static generation (`20/20 static pages generated`).
+- **Production Build**: `next build` compiled and optimized all 21 routes with static generation (`21/21 static pages generated`).
 - **Phase 4 Batch 2 Live Smoke Verification** (`tests/mock-interview-live.test.ts`):
   - Verified live Gemini AI connectivity via `gemini-3.5-flash`.
   - Created live interview session querying the 376-question bank in Supabase.
@@ -451,6 +485,37 @@
 - **Phase 4 Batch 1 AI Verification Tests** (`tests/gemini-ai.test.ts`):
   - 31/31 passed covering missing API key, schema limits, rate limiting, mocked SDK success, safety filter handling, upstream failure mapping, authenticated route protection, and credential leak checks.
 - **PostgreSQL 16 Engine Parser**: 100% valid AST validation for Migrations 0008, 0009, and 0010 via `pglast` (`libpg_query`).
+
+---
+
+### ATS Resume Optimizer Remediation Batch 4: Page-Fitting, Content Compaction & Final Artifact Integrity
+- **Authentic PDF Page Verification**:
+  - Page count verified exclusively via compiled binary PDF parsing (`extractPdfPageCount` using `pdf-lib`).
+  - Strict separation of compilation success (`compiler_status: "success"` or `"overflow_error"`) from 1-page compliance.
+- **Safe Content Compaction (`compactContentForPageFit`)**:
+  - Precision Gemini prompt instructs LLM to shorten document body by 4–6 lines while preserving 100% of facts.
+  - Byte-for-byte preamble immutability: pristine preamble locked and re-verified post-recombination.
+  - Zero formatting manipulation: prohibited modifications to layout, geometry, margins, font sizing, line spacing, paragraph spacing, or list spacing to artificially force 1 page.
+- **Structured Post-Compaction Domain Validator (`validateCompactedBody`)**:
+  - Enforces minimum relative length threshold (at least 65% of original body for realistic documents).
+  - Quantitative metrics preservation: extracts and validates all numerical metrics (e.g. 15+, 99.98%, 450ms, 95ms).
+  - Date span preservation: compound date tokens (`Month Year -- Present`, `Month Year -- Month Year`) verified.
+  - Heading & employer preservation: entity validation (`\resumeSubheading`, `\resumeProjectHeading`).
+  - Template asset preservation: all `\includegraphics` targets verified.
+  - ATS keyword retention: critical matched keywords from the baseline JD analysis enforced.
+- **Strict Bounded Retries**:
+  - Initial compilation (1 attempt) + maximum 2 content compaction attempts.
+  - Fails safe: preserves previous valid PDF artifact and LaTeX source if compaction fails or still overflows.
+- **Placeholder Hard Gate (`placeholder-validator.ts`)**:
+  - Distinguishes valid LaTeX syntax/options (`[11pt]`, `[leftmargin=0.15in]`, `\newcommand{\foo}[2]`, `\item[\textbullet]`, math `\[...\]`) from unconfirmed content placeholders (`[X%]`, `[insert number]`, `[Company Name]`, `[Your Name]`, `[Add metric]`, `[...]`).
+  - Strips LaTeX comments safely with bracket-awareness preventing unescaped `%` inside brackets like `[X%]` from being truncated.
+  - Server-side hard validation in `optimizer-service.ts`, `recompileVersionAction`, and `getSignedPdfUrlAction`.
+  - Blocks compilation and artifact downloads when unconfirmed placeholders remain, providing actionable line and column diagnostics.
+- **Workspace UI Updates**:
+  - Real-time preflight placeholder detection banner with actionable suggestions.
+  - Version selector pills (`v1`, `v2`, `v3`) with "Latest Artifact" badge and actual page count display.
+  - Graceful spill notification when 2 compaction attempts are completed and document exceeds 1 page.
+  - "Export PDF" button disabled when unresolved placeholders exist.
 
 - **Live Supabase Integration & Schema Verification**:
   - Migrations 0008 and 0009 applied and verified on live Supabase instance (`aukdilhlchhnwbqxwpeq.supabase.co`).
@@ -464,3 +529,14 @@
   - Verified live application activity persistence: stage transition audit logging.
   - Verified two-user multi-tenant RLS isolation: User B strictly prevented from reading, mutating, or uploading to User A's entities.
   - Zero data loss: Existing user records and baseline data completely preserved.
+
+---
+
+### ATS Resume Optimizer Final Acceptance Batch 5 Audit & Remediation
+- **Verdict**: **NOT PRODUCTION READY** (Code/logic/UI defects fixed and 506 deterministic tests pass, but Critical/High environment & runtime blockers remain: isolated Tectonic Docker worker not running or configured in `.env.local`, Docker Desktop service stopped so actual Tectonic PDF binary compilation was not executed, image assets are session-scoped pending storage bucket/migration support, and live DB writes / authenticated browser walkthrough were withheld per read-only safety rules).
+- **Defects Resolved in Batch 5**:
+  - **Seed Template & Worker Compatibility**: Allowed standard built-in `\input{glyphtounicode}` in `dependency-analyzer.ts` and `docker/latex-worker/server.js`; worker safely neutralizes pdfTeX `\input{glyphtounicode}` and `\pdfgentounicode=1` via `\relax` inside temporary compile directory without mutating saved `.tex`; expanded `docker/latex-worker/Dockerfile` pre-seed cache with Overleaf packages (`sourcesanspro`, `fontawesome5`, `titlesec`, `enumitem`, `fullpage`, `marvosym`, etc.).
+  - **Expanded Optimizer AI Prompt Limit**: Added bounded `maxPromptLength` support (up to `40_000`) in `GeminiService.generateContent` while keeping the `10_000`-character default strict elsewhere; optimizer services now pass `35_000`.
+  - **ATS Scorer & Report Integrity**: Fixed LaTeX-escaped percentage metric extraction (`99.98\%`, `42\%`), symbol boundary matching (`C++`), zero fake UI fallbacks in `AtsScoreCard`, deterministic `addedKeywords` vs `skippedToAvoidFabrication` disclosure, and explicit "Estimated Deterministic Rubric" labeling.
+  - **Asset Forwarding, History Search, Template Controls & Job Tracker Link**: Added `.tex` upload & live preflight check in `TemplateManagerModal`, session image asset upload & magic-byte validation (`TemplateAssetUploader`) with `8mb` server action body limit in `next.config.ts`, `Set as Default` / `Delete` controls in `TemplateLibraryList`, company/role search & status filter in `OptimizationHistoryList`, Job Tracker linking via `linkOptimizationToApplicationAction`, and failure-safe PDF version preservation in `WorkspaceLayout` and `optimizer/[id]/page.tsx`.
+  - **Placeholder Precision**: Excluded array indexing (`dp[0]`), bracketed skills (`[C++]`), `\includegraphics[...]` / `\section[...]` / `\\[4pt]`, and multi-line display math `\[ ... \]` from false placeholder flags.

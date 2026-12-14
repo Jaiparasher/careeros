@@ -9,16 +9,20 @@ export function ProjectFilterToolbar() {
   const searchParams = useSearchParams();
 
   const currentStatus = searchParams.get("status") || "all";
-  const currentSearch = searchParams.get("search") || "";
+  const currentSearch = searchParams.get("q") || searchParams.get("search") || "";
 
   function updateQuery(key: string, value: string) {
     const params = new URLSearchParams(searchParams.toString());
+    if (key === "q") {
+      params.delete("search");
+    }
     if (value === "all" || !value.trim()) {
       params.delete(key);
     } else {
-      params.set(key, value);
+      params.set(key, value.trim());
     }
-    router.push(`/projects?${params.toString()}`);
+    const qs = params.toString();
+    router.push(qs ? `/projects?${qs}` : "/projects");
   }
 
   const statusFilters = [
@@ -53,11 +57,12 @@ export function ProjectFilterToolbar() {
       <div className="relative w-full sm:w-64">
         <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-neutral-500" />
         <Input
+          key={currentSearch}
           placeholder="Filter by name or tech..."
           defaultValue={currentSearch}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
-              updateQuery("search", (e.target as HTMLInputElement).value);
+              updateQuery("q", (e.target as HTMLInputElement).value);
             }
           }}
           className="pl-8 text-xs bg-neutral-950 border-neutral-800 text-neutral-100 h-8"

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import {
   Code2,
@@ -63,16 +63,16 @@ export default async function DSAPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ supabase, user }, sp] = await Promise.all([
+    getRequestUser(),
+    searchParams,
+  ]);
 
   if (!user) redirect("/login");
-
-  const sp = await searchParams;
   const tab = sp.tab ?? "all";
-  const page = Number(sp.page ?? 1);
+  const parsedPage = Number.parseInt(sp.page ?? "1", 10);
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1 ? parsedPage : 1;
+  const pageSize = 25;
   const difficulty = sp.difficulty;
   const status = sp.status;
   const pattern = sp.pattern;
@@ -82,7 +82,7 @@ export default async function DSAPage({
 
   const queryOpts: GetQuestionsOptions = {
     page,
-    pageSize: 25,
+    pageSize,
     difficulty: difficulty || undefined,
     status: status || undefined,
     pattern: pattern || undefined,
@@ -90,22 +90,33 @@ export default async function DSAPage({
     collection: tab === "grind75" ? "grind75" : undefined,
   };
 
+  const loadErrors: string[] = [];
+
   const [stats, questionsResult, dueRevisions] = await Promise.all([
-    getDSAStats(supabase, user.id).catch(() => ({
-      total: 0,
-      not_started: 0,
-      attempted: 0,
-      solved: 0,
-      needs_revision: 0,
-      grind75_linked: 0,
-      grind75_solved: 0,
-      overdue_revisions: 0,
-    })),
-    getQuestions(supabase, user.id, queryOpts).catch(() => ({
-      data: [],
-      count: 0,
-    })),
-    getDueRevisions(supabase, user.id, today).catch(() => []),
+    getDSAStats(supabase, user.id).catch((err: unknown) => {
+      loadErrors.push(err instanceof Error ? err.message : "Failed to load DSA statistics");
+      return {
+        total: 0,
+        not_started: 0,
+        attempted: 0,
+        solved: 0,
+        needs_revision: 0,
+        grind75_linked: 0,
+        grind75_solved: 0,
+        overdue_revisions: 0,
+      };
+    }),
+    getQuestions(supabase, user.id, queryOpts).catch((err: unknown) => {
+      loadErrors.push(err instanceof Error ? err.message : "Failed to load DSA questions");
+      return {
+        data: [],
+        count: 0,
+      };
+    }),
+    getDueRevisions(supabase, user.id, today).catch((err: unknown) => {
+      loadErrors.push(err instanceof Error ? err.message : "Failed to load due revisions");
+      return [];
+    }),
   ]);
 
   const tabs = [
@@ -120,34 +131,50 @@ export default async function DSAPage({
     return `/dsa?${params.toString()}`;
   }
 
-  // If "due" tab is selected, we map the questions from dueRevisions
   let displayQuestions = questionsResult.data;
   let displayTotal = questionsResult.count;
 
   if (tab === "due") {
-    // Show due revision items mapped to question structure
-    displayQuestions = dueRevisions.map((r) => ({
-      id: r.question.id,
-      user_id: user.id,
-      title: r.question.title,
-      normalized_url: null,
-      url: null,
-      difficulty: r.question.difficulty,
-      patterns: r.question.patterns,
-      source: null,
-      status: "needs_revision" as const,
-      notes: null,
-      optimal_time_complexity: null,
-      optimal_space_complexity: null,
-      archived_at: null,
-      collection_tags: [],
-      collection_order: null,
-      external_problem_slug: null,
-      source_snapshot_date: null,
-      created_at: r.created_at,
-      updated_at: r.updated_at,
-    }));
-    displayTotal = dueRevisions.length;
+    const seenDueQuestionIds = new Set<string>();
+    const dueQuestionRows = dueRevisions
+      .map((r) => ({
+        ...r.question,
+        url: r.question.url ?? null,
+        normalized_url: r.question.normalized_url ?? null,
+        status: r.question.status ?? ("needs_revision" as const),
+        collection_tags: r.question.collection_tags ?? [],
+        collection_order: r.question.collection_order ?? null,
+        patterns: r.question.patterns ?? [],
+        created_at: r.question.created_at ?? r.created_at,
+        updated_at: r.question.updated_at ?? r.updated_at,
+      }))
+      .filter((q) => {
+        if (seenDueQuestionIds.has(q.id)) return false;
+        seenDueQuestionIds.add(q.id);
+        return true;
+      });
+
+    const normalizedSearch = search?.trim().toLowerCase() || "";
+    const normalizedPattern = pattern?.trim().toLowerCase() || "";
+
+    const filteredDue = dueQuestionRows.filter((q) => {
+      if (difficulty && q.difficulty !== difficulty) return false;
+      if (status && q.status !== status) return false;
+      if (
+        normalizedPattern &&
+        !q.patterns.some((p) => p.toLowerCase().includes(normalizedPattern))
+      ) {
+        return false;
+      }
+      if (normalizedSearch && !q.title.toLowerCase().includes(normalizedSearch)) {
+        return false;
+      }
+      return true;
+    });
+
+    displayTotal = filteredDue.length;
+    const fromIdx = (page - 1) * pageSize;
+    displayQuestions = filteredDue.slice(fromIdx, fromIdx + pageSize);
   }
 
   return (
@@ -167,6 +194,21 @@ export default async function DSAPage({
         {/* Action buttons (Add, Sync Grind 75, Import CSV, Export CSV) */}
         <DSAHeaderActions />
       </div>
+
+      {loadErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-red-800/80 bg-red-950/40 px-4 py-3 text-xs text-red-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-semibold block text-red-100">
+              Unable to load complete DSA workspace data
+            </span>
+            <span className="text-red-300/90">{loadErrors.join(" • ")}</span>
+          </div>
+        </div>
+      )}
 
       {/* Revision Banner */}
       {(dueRevisions.length > 0 || stats.overdue_revisions > 0) && (

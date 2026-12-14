@@ -15,6 +15,7 @@ import {
   MessageSquare,
   Building2,
   Mail,
+  Wand2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,16 +37,29 @@ import type {
   InterviewRoundRecord,
 } from "@/features/applications/service";
 
+export interface LinkedOptimizationSummary {
+  id: string;
+  target_role: string;
+  company_name: string;
+  initial_score: number | null;
+  final_score: number | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
 interface ApplicationDetailProps {
   application: JobApplicationRecord;
   activity: ApplicationActivityRecord[];
   rounds: InterviewRoundRecord[];
+  optimizations?: LinkedOptimizationSummary[];
 }
 
 export function ApplicationDetail({
   application,
   activity,
   rounds,
+  optimizations,
 }: ApplicationDetailProps) {
   const [activeTab, setActiveTab] = useState<"overview" | "rounds" | "timeline">("overview");
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
@@ -164,6 +178,14 @@ export function ApplicationDetail({
               ))}
             </select>
           </div>
+
+          <Link
+            href={`/resume/optimizer?appId=${application.id}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50 hover:text-emerald-200 transition"
+          >
+            <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
+            ATS Resume (LaTeX)
+          </Link>
 
           <Button
             variant="outline"
@@ -307,6 +329,88 @@ export function ApplicationDetail({
                   : "In Pipeline"}
               </div>
             </Card>
+          </div>
+
+          {/* ATS Tailored Resumes Section */}
+          <div className="p-4 rounded-xl bg-neutral-900/60 border border-neutral-800 space-y-3">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <Wand2 className="h-4 w-4 text-emerald-400" />
+                <h3 className="text-xs font-semibold text-neutral-300 uppercase tracking-wider">
+                  ATS Tailored Resumes (Overleaf LaTeX)
+                </h3>
+              </div>
+              <Link
+                href={`/resume/optimizer?appId=${application.id}`}
+                className="text-xs text-emerald-400 hover:text-emerald-300 font-medium inline-flex items-center gap-1 transition"
+              >
+                + Tailor New Resume
+              </Link>
+            </div>
+
+            {optimizations && optimizations.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {optimizations.map((opt) => (
+                  <div
+                    key={opt.id}
+                    className="p-3 rounded-lg border border-neutral-800 bg-neutral-950/70 hover:border-neutral-700 transition flex flex-col justify-between gap-3"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-xs text-neutral-200 truncate">
+                          {opt.target_role}
+                        </span>
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] uppercase font-mono px-1.5 py-0 border-neutral-700 text-neutral-400"
+                        >
+                          {opt.status}
+                        </Badge>
+                      </div>
+                      <div className="text-[11px] text-neutral-400 mt-0.5">
+                        {opt.company_name} • {new Date(opt.created_at).toLocaleDateString()}
+                      </div>
+                      <div className="flex items-center gap-2 mt-2 text-xs">
+                        <span className="text-neutral-500 text-[11px]">ATS Score:</span>
+                        <span className="font-mono text-neutral-400">
+                          {opt.initial_score ?? "—"}
+                        </span>
+                        <span className="text-neutral-600">→</span>
+                        <span className="font-mono font-bold text-emerald-400">
+                          {opt.final_score ?? "—"}/100
+                        </span>
+                        {opt.final_score && opt.initial_score && (
+                          <span className="text-[10px] text-emerald-500 font-mono">
+                            (+{opt.final_score - opt.initial_score})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <Link
+                      href={`/resume/optimizer/${opt.id}`}
+                      className="inline-flex items-center justify-center gap-1.5 w-full py-1.5 px-3 text-xs font-semibold rounded-md bg-neutral-800 hover:bg-neutral-700 text-neutral-200 transition"
+                    >
+                      Open in Optimizer Workspace
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="p-4 rounded-lg border border-dashed border-neutral-800 bg-neutral-950/40 text-center space-y-2">
+                <p className="text-xs text-neutral-400">
+                  No tailored LaTeX resumes generated for this application yet.
+                </p>
+                <Link
+                  href={`/resume/optimizer?appId=${application.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-sm"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  Tailor Overleaf Resume for {application.company}
+                </Link>
+              </div>
+            )}
           </div>
 
           {/* Offer Details if present */}

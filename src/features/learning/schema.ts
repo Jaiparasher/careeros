@@ -24,6 +24,7 @@ export const updateTopicAssessmentSchema = z.object({
   interviewReady: z.boolean().optional().nullable(),
   evidenceNotes: z.string().max(2000).optional().nullable(),
   priority: topicPrioritySchema.optional(),
+  nextRevisionDays: z.number().int().min(1).max(90).optional().nullable(),
 });
 
 export type UpdateTopicAssessmentInput = z.infer<typeof updateTopicAssessmentSchema>;

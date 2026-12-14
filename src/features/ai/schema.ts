@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const MAX_PROMPT_LENGTH = 10_000;
+export const MAX_EXTENDED_PROMPT_LENGTH = 40_000;
 export const MAX_VERIFY_PROMPT_LENGTH = 1_000;
 
 export const verifyPromptSchema = z.object({
@@ -23,8 +24,10 @@ export const aiGenerateOptionsSchema = z.object({
     .max(4_000, "System instruction must be 4,000 characters or less")
     .optional(),
   temperature: z.number().min(0).max(2).optional(),
-  maxOutputTokens: z.number().int().positive().max(8_192).optional(),
+  maxOutputTokens: z.number().int().positive().max(16_384).optional(),
   timeoutMs: z.number().int().positive().max(120_000).optional(),
+  responseMimeType: z.enum(["text/plain", "application/json"]).optional(),
+  responseJsonSchema: z.record(z.unknown()).optional(),
 });
 
 export const aiErrorCodeSchema = z.enum([

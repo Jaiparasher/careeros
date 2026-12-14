@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { AlertCircle, FileText } from "lucide-react";
+import Link from "next/link";
+import { getRequestUser } from "@/lib/supabase/server";
+import { AlertCircle, FileText, Wand2, ArrowRight } from "lucide-react";
 import {
   ResumeService,
   getResumeApplicationOptions,
@@ -14,10 +15,7 @@ export const metadata = {
 };
 
 export default async function ResumePage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { supabase, user } = await getRequestUser();
 
   if (!user) {
     redirect("/login");
@@ -50,6 +48,26 @@ export default async function ResumePage() {
           Manage private resume versions, review extracted text, store target job postings,
           and run deterministic skill alignment analysis without external AI.
         </p>
+      </div>
+
+      {/* ATS Optimizer Banner */}
+      <div className="rounded-xl border border-emerald-800/40 bg-gradient-to-r from-emerald-950/40 via-neutral-900/60 to-neutral-900/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-emerald-400 text-xs font-semibold">
+            <Wand2 className="h-4 w-4" />
+            <span>ATS Resume Optimizer &amp; Auto-PDF (Overleaf LaTeX)</span>
+          </div>
+          <p className="text-xs text-neutral-300 max-w-2xl">
+            Tailor your authentic Overleaf LaTeX resume with locked preambles, Google X-Y-Z bullet rewrites, 5-category ATS scoring, and verified 1-page PDF generation.
+          </p>
+        </div>
+        <Link
+          href="/resume/optimizer"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm shrink-0 transition"
+        >
+          Launch Optimizer
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
 
       {applicationsError && (

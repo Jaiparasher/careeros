@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { Badge } from "@/components/ui/badge";
-import { HelpCircle, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { getRequestUser } from "@/lib/supabase/server";
+import { ArrowLeft, HelpCircle, CheckCircle2, AlertCircle, Sparkles } from "lucide-react";
 import {
   seedQuestionBankIfEmpty,
   getQuestions,
@@ -28,25 +28,18 @@ interface InterviewQuestionsPageProps {
 export default async function InterviewQuestionsPage({
   searchParams,
 }: InterviewQuestionsPageProps) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ supabase, user }, params] = await Promise.all([
+    getRequestUser(),
+    searchParams,
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  // Idempotently ensure the 376 question bank items exist for this user
-  await seedQuestionBankIfEmpty(supabase, user.id);
-
-  const params = await searchParams;
   const page = parseInt(params.page || "1", 10);
   const pageSize = parseInt(params.pageSize || "15", 10);
-
-  const stats = await getQuestionBankStats(supabase, user.id);
-
-  const { questions, totalCount } = await getQuestions(supabase, user.id, {
+  const questionFilter = {
     category: params.category,
     skill: params.skill,
     topic: params.topic,
@@ -57,24 +50,41 @@ export default async function InterviewQuestionsPage({
     mode: params.mode || "skill",
     page,
     pageSize,
-  });
+  };
+
+  let [stats, { questions, totalCount }] = await Promise.all([
+    getQuestionBankStats(supabase, user.id),
+    getQuestions(supabase, user.id, questionFilter),
+  ]);
+
+  // Only run starter question-bank provisioning scan when the active bank is empty
+  if (stats.total === 0) {
+    const seedRes = await seedQuestionBankIfEmpty(supabase, user.id);
+    if (seedRes.inserted > 0) {
+      [stats, { questions, totalCount }] = await Promise.all([
+        getQuestionBankStats(supabase, user.id),
+        getQuestions(supabase, user.id, questionFilter),
+      ]);
+    }
+  }
 
   return (
     <div className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-100 flex items-center gap-2">
-              <HelpCircle className="h-6 w-6 text-cyan-400" />
-              Interview Question Bank
-            </h1>
-            <Badge variant="outline" className="border-cyan-700/80 text-cyan-300 text-xs">
-              Phase 2
-            </Badge>
-          </div>
+          <Link
+            href="/learning"
+            className="text-xs text-neutral-400 hover:text-neutral-200 inline-flex items-center gap-1 mb-2"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back to Learn
+          </Link>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-100 flex items-center gap-2">
+            <HelpCircle className="h-6 w-6 text-cyan-400" />
+            Interview Question Bank
+          </h1>
           <p className="text-sm text-neutral-400 mt-1">
-            Curated technical interview question bank covering all 42 resume skills across 11 categories.
+            Technical interview questions browseable by skill and topic with evaluation rubrics and revision tracking.
           </p>
         </div>
 

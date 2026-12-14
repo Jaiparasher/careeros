@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { getRequestUser } from "@/lib/supabase/server";
 import {
   getProjectById,
   getProjectFeatures,
@@ -20,16 +21,18 @@ export default async function ProjectDetailPage({
   params,
   searchParams,
 }: ProjectDetailPageProps) {
-  const { id } = await params;
-  const resolvedSearchParams = await searchParams;
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ id }, resolvedSearchParams, { supabase, user }] = await Promise.all([
+    params,
+    searchParams,
+    getRequestUser(),
+  ]);
 
   if (!user) {
     redirect("/login");
+  }
+
+  if (!z.string().uuid().safeParse(id).success) {
+    notFound();
   }
 
   const project = await getProjectById(supabase, user.id, id);

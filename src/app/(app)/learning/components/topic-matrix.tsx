@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,8 +25,13 @@ interface TopicMatrixProps {
 }
 
 export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
+  const router = useRouter();
   const [topics, setTopics] = useState<LearningTopic[]>(initialTopics);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+
+  useEffect(() => {
+    setTopics(initialTopics);
+  }, [initialTopics]);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editConfidence, setEditConfidence] = useState<number | null>(null);
@@ -90,6 +96,7 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
         )
       );
       setEditingId(null);
+      router.refresh();
     });
   }
 
@@ -101,7 +108,7 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
         setErrorMsg(res.error);
         return;
       }
-      window.location.reload();
+      router.refresh();
     });
   }
 
@@ -182,12 +189,14 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
           <Input
             type="text"
             placeholder="Search topics (e.g. 'Garbage Collection', 'AOP')..."
+            aria-label="Search topics"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="pl-8 h-8 text-xs bg-neutral-900 border-neutral-800 text-neutral-200"
           />
         </div>
         <select
+          aria-label="Filter topics by domain"
           value={selectedCategory}
           onChange={(e) => setSelectedCategory(e.target.value)}
           className="h-8 text-xs bg-neutral-900 border border-neutral-800 rounded-md px-2 text-neutral-200"
@@ -220,7 +229,7 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
               <CardContent className="p-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-neutral-200">
                         {topic.name}
                       </span>
@@ -330,6 +339,8 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                           <button
                             key={val}
                             type="button"
+                            aria-label={`Confidence ${val}`}
+                            aria-pressed={editConfidence === val}
                             onClick={() => setEditConfidence(val)}
                             className={`p-1 rounded ${
                               (editConfidence ?? 0) >= val
@@ -348,10 +359,11 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                     </div>
 
                     <div>
-                      <label className="text-neutral-400 block mb-1">
+                      <label htmlFor={`matrix-status-${topic.id}`} className="text-neutral-400 block mb-1">
                         Assessment Status:
                       </label>
                       <select
+                        id={`matrix-status-${topic.id}`}
                         value={editStatus}
                         onChange={(e) =>
                           setEditStatus(e.target.value as LearningTopic["assessment_status"])
@@ -382,10 +394,11 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                     </div>
 
                     <div className="sm:col-span-3">
-                      <label className="text-neutral-400 block mb-1">
+                      <label htmlFor={`matrix-notes-${topic.id}`} className="text-neutral-400 block mb-1">
                         Evidence / Notes (e.g. solved questions, mock interview results):
                       </label>
                       <Input
+                        id={`matrix-notes-${topic.id}`}
                         type="text"
                         placeholder="Add assessment evidence..."
                         value={editNotes}

@@ -43,6 +43,10 @@ export interface SprintDayPlan {
   isReviewDay: boolean;
   isOverloaded: boolean;
   excessMinutes: number;
+  interviewQuestionCount: number;
+  interviewQuestionMinutes: number;
+  reviewMinutes: number;
+  recapMinutes: number;
 }
 
 export interface SprintScheduleResult {
@@ -103,14 +107,21 @@ export function generateSprintSchedule(opts: {
       dayDate.setDate(dayDate.getDate() + (c.day - 1));
       const dateStr = dayDate.toISOString().slice(0, 10);
 
-      // Estimate:
-      // Grind 75: ~20-25 mins per problem
-      // Questions: 4 questions * 15 mins = 60 mins
-      // Review / Recap: 15 mins
+      // Single source of truth matched 1:1 by acceptSprintPlan:
+      // - Grind 75: 25 mins per problem
+      // - Interview Questions (non-review day): 2 questions * 15 mins = 30 mins
+      // - Review checkpoint (review day): 40 mins
+      // - Daily synthesis / recap: 15 mins
       const grindMinutes = c.grind.length * 25;
-      const questionMinutes = c.review ? 40 : 60;
+      const interviewQuestionCount = c.review ? 0 : 2;
+      const interviewQuestionMinutes = 15;
+      const reviewMinutes = c.review ? 40 : 0;
       const recapMinutes = 15;
-      const estimatedMinutes = grindMinutes + questionMinutes + recapMinutes;
+      const estimatedMinutes =
+        grindMinutes +
+        interviewQuestionCount * interviewQuestionMinutes +
+        reviewMinutes +
+        recapMinutes;
       totalMinutesAcrossSprint += estimatedMinutes;
 
       const evalResult = evaluateCapacity(estimatedMinutes, dailyAvailableMinutes);
@@ -124,6 +135,10 @@ export function generateSprintSchedule(opts: {
         isReviewDay: c.review,
         isOverloaded: evalResult.isOverloaded,
         excessMinutes: evalResult.excessMinutes,
+        interviewQuestionCount,
+        interviewQuestionMinutes,
+        reviewMinutes,
+        recapMinutes,
       });
     });
 
@@ -138,8 +153,8 @@ export function generateSprintSchedule(opts: {
   }
 
   // 45-day or 60-day capacity-adjusted distribution
-  // Distribute all 75 Grind 75 problems more gently across non-review days
-  const practiceDaysCount = Math.floor(durationDays * 0.75); // ~34 days for 45d, ~45 days for 60d
+  // Distribute all 75 Grind 75 problems gently across non-review days
+  const practiceDaysCount = Math.floor(durationDays * 0.75); // ~33 days for 45d, 45 days for 60d
   const grindPerDay = 75 / practiceDaysCount;
 
   let currentProblemIdx = 1;
@@ -150,7 +165,7 @@ export function generateSprintSchedule(opts: {
     dayDate.setDate(dayDate.getDate() + (i - 1));
     const dateStr = dayDate.toISOString().slice(0, 10);
 
-    // Every 7th day is a review checkpoint
+    // Every 7th day or final day is a review checkpoint
     const isReview = i % 7 === 0 || i === durationDays;
     const assignedGrind: number[] = [];
 
@@ -161,17 +176,27 @@ export function generateSprintSchedule(opts: {
       }
     }
 
-    // Workload in capacity-adjusted plan is scaled down
+    // Workload in capacity-adjusted plan matched 1:1 by acceptSprintPlan:
+    // - Grind 75: 25 mins per problem
+    // - Practice day: 2 interview questions * 15 mins = 30 mins (reviewMinutes = 0)
+    // - Review day: 30 mins checkpoint (interviewQuestionCount = 0)
+    // - Daily synthesis / recap: 10 mins
     const grindMinutes = assignedGrind.length * 25;
-    const questionMinutes = isReview ? 30 : 45;
+    const interviewQuestionCount = isReview ? 0 : 2;
+    const interviewQuestionMinutes = 15;
+    const reviewMinutes = isReview ? 30 : 0;
     const recapMinutes = 10;
-    const estimatedMinutes = grindMinutes + questionMinutes + recapMinutes;
+    const estimatedMinutes =
+      grindMinutes +
+      interviewQuestionCount * interviewQuestionMinutes +
+      reviewMinutes +
+      recapMinutes;
     totalMinutesAcrossSprint += estimatedMinutes;
 
     const evalResult = evaluateCapacity(estimatedMinutes, dailyAvailableMinutes);
 
     // Associate topic focus rotating through curriculum
-    const curriculumIdx = ((i - 1) % SPRINT_30_CURRICULUM.length);
+    const curriculumIdx = (i - 1) % SPRINT_30_CURRICULUM.length;
     const focusTopic = isReview
       ? `Review & Practice Checkpoint (${assignedGrind.length > 0 ? "DSA & " : ""}Concepts)`
       : SPRINT_30_CURRICULUM[curriculumIdx]!.focus;
@@ -185,18 +210,26 @@ export function generateSprintSchedule(opts: {
       isReviewDay: isReview,
       isOverloaded: evalResult.isOverloaded,
       excessMinutes: evalResult.excessMinutes,
+      interviewQuestionCount,
+      interviewQuestionMinutes,
+      reviewMinutes,
+      recapMinutes,
     });
   }
 
-  // Ensure any remainder problems are assigned if needed
-  while (currentProblemIdx <= 75) {
-    // Put remaining into last practice day
-    const lastPractice = days.filter((d) => !d.isReviewDay).pop();
-    if (lastPractice) {
-      lastPractice.grindProblemOrders.push(currentProblemIdx);
-      lastPractice.estimatedMinutes += 25;
-    }
+  // Ensure any remainder problems are assigned and recompute overload & total minutes accurately
+  const practiceDays = days.filter((d) => !d.isReviewDay);
+  const lastPractice = practiceDays[practiceDays.length - 1];
+  while (currentProblemIdx <= 75 && lastPractice) {
+    lastPractice.grindProblemOrders.push(currentProblemIdx);
+    lastPractice.estimatedMinutes += 25;
+    totalMinutesAcrossSprint += 25;
     currentProblemIdx++;
+  }
+  if (lastPractice) {
+    const updatedEval = evaluateCapacity(lastPractice.estimatedMinutes, dailyAvailableMinutes);
+    lastPractice.isOverloaded = updatedEval.isOverloaded;
+    lastPractice.excessMinutes = updatedEval.excessMinutes;
   }
 
   const averageDailyMinutes = Math.round(totalMinutesAcrossSprint / durationDays);

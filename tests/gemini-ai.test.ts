@@ -315,6 +315,91 @@ describe("Phase 4 Batch 1: Gemini AI Integration", () => {
       expect(normalized.message).toBe("Failed to communicate with AI provider.");
     });
 
+    it("maps 503 high demand, 404 model not found, 400 invalid argument, and network fetch failures to actionable messages", () => {
+      const highDemand = normalizeAiError(
+        new Error('{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}')
+      );
+      expect(highDemand.code).toBe("PROVIDER_ERROR");
+      expect(highDemand.status).toBe(503);
+      expect(highDemand.message).toContain("high demand (503)");
+
+      const missingModel = normalizeAiError(
+        new Error("404 models/gemini-2.5-flash is not found for API version v1beta")
+      );
+      expect(missingModel.code).toBe("PROVIDER_ERROR");
+      expect(missingModel.status).toBe(502);
+      expect(missingModel.message).toContain("gemini-3.1-flash-lite");
+
+      const badInput = normalizeAiError(
+        new Error('400 {"error":{"status":"INVALID_ARGUMENT","message":"Unable to process input"}}')
+      );
+      expect(badInput.code).toBe("INVALID_REQUEST");
+      expect(badInput.status).toBe(400);
+
+      const netErr = new Error("fetch failed", { cause: Object.assign(new Error("socket disconnected"), { code: "ECONNRESET" }) });
+      const normalizedNet = normalizeAiError(netErr);
+      expect(normalizedNet.code).toBe("PROVIDER_ERROR");
+      expect(normalizedNet.status).toBe(502);
+      expect(normalizedNet.message).toContain("Network connection");
+    });
+
+    it("fails over cleanly from overloaded 503 or 404 models to healthy fallback models", async () => {
+      const generateContent = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('503 {"error":{"status":"UNAVAILABLE","message":"high demand"}}'))
+        .mockResolvedValueOnce({
+          text: "Fallback evaluation completed",
+          candidates: [{ finishReason: "STOP" }],
+        });
+
+      const mockClient = {
+        models: { generateContent },
+      } as unknown as import("@google/genai").GoogleGenAI;
+
+      const service = new GeminiService({
+        apiKey: "valid-mock-key",
+        model: "gemini-3.5-flash-lite",
+        client: mockClient,
+      });
+
+      const res = await service.generateContent({
+        prompt: "Explain Spring bean scopes.",
+        timeoutMs: 10_000,
+      });
+
+      expect(res.text).toBe("Fallback evaluation completed");
+      expect(res.model).toBe("gemini-3.1-flash-lite");
+      expect(generateContent).toHaveBeenCalledTimes(2);
+      expect(generateContent.mock.calls[0]?.[0]?.model).toBe("gemini-3.5-flash-lite");
+      expect(generateContent.mock.calls[1]?.[0]?.model).toBe("gemini-3.1-flash-lite");
+
+      const mock404Client = {
+        models: {
+          generateContent: vi
+            .fn()
+            .mockRejectedValueOnce(new Error("404 models/gemini-2.5-flash is not found for API version v1beta"))
+            .mockResolvedValueOnce({
+              text: "Transcribed ok",
+              candidates: [{ finishReason: "STOP" }],
+            }),
+        },
+      } as unknown as import("@google/genai").GoogleGenAI;
+
+      const audioService = new GeminiService({
+        apiKey: "valid-mock-key",
+        model: "gemini-2.5-flash",
+        client: mock404Client,
+      });
+
+      const audioRes = await audioService.transcribeAudio({
+        audioBase64: "U29tZUJhc2U2NEF1ZGlvRGF0YQ==",
+        mimeType: "audio/webm",
+        timeoutMs: 10_000,
+      });
+      expect(audioRes.text).toBe("Transcribed ok");
+      expect(audioRes.model).toBe("gemini-3.1-flash-lite");
+    });
+
     it("SECURITY CHECK: redacts API keys and secret query strings from error messages", () => {
       const secret = "AIzaSySecretApiKey123456789";
       const dirty = `Failed call to https://generativelanguage.googleapis.com/v1beta/models?key=${secret} using key=${secret}`;

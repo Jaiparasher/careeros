@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Link as LinkIcon,
   Calendar,
+  Wand2,
 } from "lucide-react";
 import { JobDescriptionRow, JobDescriptionInput } from "@/features/resumes/schema";
 import {
@@ -250,18 +252,26 @@ export function JdManager({
                   </p>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between">
+                <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between flex-wrap gap-2">
                   <span className="text-[11px] text-neutral-500 flex items-center gap-1">
                     <Calendar className="h-3 w-3" /> {formattedDate}
                   </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => onSelectForAnalysis(jd)}
-                    className="h-7 bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1"
-                  >
-                    <Sparkles className="h-3 w-3" /> Analyze Alignment
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/resume/optimizer?jdId=${jd.id}${jd.application_id ? `&appId=${jd.application_id}` : ""}`}
+                      className="h-7 px-2.5 rounded-md inline-flex items-center gap-1 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs border border-neutral-700 transition"
+                    >
+                      <Wand2 className="h-3 w-3 text-emerald-400" /> Tailor in LaTeX
+                    </Link>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => onSelectForAnalysis(jd)}
+                      className="h-7 bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1"
+                    >
+                      <Sparkles className="h-3 w-3" /> Analyze Alignment
+                    </Button>
+                  </div>
                 </div>
               </div>
             );

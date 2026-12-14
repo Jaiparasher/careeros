@@ -13,6 +13,7 @@ import {
   updateTopicAssessment,
   seedDefaultTopicsIfEmpty,
 } from "./service";
+import { seedCodingShuttleModules } from "./seed";
 
 export type ActionResult<T = unknown> =
   | { success: true; data: T }
@@ -40,6 +41,8 @@ export async function updateModuleProgressAction(
     const updated = await updateModuleProgress(supabase, user.id, parsed.data);
     revalidatePath("/learning");
     revalidatePath("/dashboard");
+    revalidatePath("/planner");
+    revalidatePath("/planner/recommendations");
 
     return { success: true, data: updated };
   } catch (err: unknown) {
@@ -69,6 +72,8 @@ export async function updateTopicAssessmentAction(
     const updated = await updateTopicAssessment(supabase, user.id, parsed.data);
     revalidatePath("/learning");
     revalidatePath("/dashboard");
+    revalidatePath("/planner");
+    revalidatePath("/planner/recommendations");
 
     return { success: true, data: updated };
   } catch (err: unknown) {
@@ -90,9 +95,43 @@ export async function seedDefaultTopicsAction(): Promise<ActionResult> {
 
     const count = await seedDefaultTopicsIfEmpty(supabase, user.id);
     revalidatePath("/learning");
+    revalidatePath("/dashboard");
+    revalidatePath("/planner");
+    revalidatePath("/planner/recommendations");
 
     return { success: true, data: { count } };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Failed to seed topics" };
+  }
+}
+
+export async function seedCourseModulesAction(): Promise<ActionResult> {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return { success: false, error: "Unauthorized. Please sign in." };
+    }
+
+    const result = await seedCodingShuttleModules(supabase, user.id);
+    if (result.error) {
+      return { success: false, error: result.error };
+    }
+
+    revalidatePath("/learning");
+    revalidatePath("/dashboard");
+    revalidatePath("/planner");
+    revalidatePath("/planner/recommendations");
+
+    return { success: true, data: result };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Failed to seed course modules",
+    };
   }
 }

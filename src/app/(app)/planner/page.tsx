@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestProfile, getRequestUser } from "@/lib/supabase/server";
 import { Badge } from "@/components/ui/badge";
 import {
   CalendarCheck2,
@@ -11,7 +11,6 @@ import {
   getActivePlan,
   getDayAgenda,
   getPlanOverallStats,
-  getUserStudyCapacity,
 } from "@/features/planner/service";
 import { DailyAgenda } from "./components/daily-agenda";
 
@@ -22,17 +21,18 @@ interface PlannerPageProps {
 }
 
 export default async function PlannerPage({ searchParams }: PlannerPageProps) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ supabase, user }, profile, params] = await Promise.all([
+    getRequestUser(),
+    getRequestProfile(),
+    searchParams,
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
   const activePlan = await getActivePlan(supabase, user.id);
-  const { dailyAvailableMinutes } = await getUserStudyCapacity(supabase, user.id);
+  const dailyAvailableMinutes = profile?.daily_available_minutes || 120;
 
   if (!activePlan) {
     return (
@@ -110,12 +110,13 @@ export default async function PlannerPage({ searchParams }: PlannerPageProps) {
     );
   }
 
-  const params = await searchParams;
   const todayStr = new Date().toISOString().slice(0, 10);
   const selectedDate = params.date || todayStr;
 
-  const agenda = await getDayAgenda(supabase, user.id, selectedDate, activePlan.id);
-  const stats = await getPlanOverallStats(supabase, user.id, activePlan);
+  const [agenda, stats] = await Promise.all([
+    getDayAgenda(supabase, user.id, selectedDate, activePlan.id, dailyAvailableMinutes),
+    getPlanOverallStats(supabase, user.id, activePlan),
+  ]);
 
   return (
     <div className="space-y-6">

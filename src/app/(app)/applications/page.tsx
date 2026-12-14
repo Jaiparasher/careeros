@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestUser } from "@/lib/supabase/server";
 import { Briefcase } from "lucide-react";
 import {
   getApplications,
@@ -21,16 +21,15 @@ interface ApplicationsPageProps {
 export default async function ApplicationsPage({
   searchParams,
 }: ApplicationsPageProps) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ supabase, user }, resolvedParams] = await Promise.all([
+    getRequestUser(),
+    searchParams,
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  const resolvedParams = await searchParams;
   const stageFilter = resolvedParams.stage;
   const workModeFilter = resolvedParams.work_mode;
   const searchQuery = (resolvedParams.q || "").toLowerCase().trim();

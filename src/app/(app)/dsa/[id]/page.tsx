@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestUser } from "@/lib/supabase/server";
 import {
   ExternalLink,
   ArrowLeft,
@@ -97,14 +97,12 @@ export default async function DSADetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ id }, { supabase, user }] = await Promise.all([
+    params,
+    getRequestUser(),
+  ]);
 
   if (!user) redirect("/login");
-
-  const { id } = await params;
 
   const { question, attempts, revisions } = await getQuestion(supabase, user.id, id);
 

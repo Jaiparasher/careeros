@@ -1,24 +1,17 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestProfile, getRequestUser } from "@/lib/supabase/server";
 import { getSeedProfileDefaults } from "@/features/profile/service";
 import { OnboardingForm } from "./onboarding-form";
 
 export default async function OnboardingPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ user }, existingProfile] = await Promise.all([
+    getRequestUser(),
+    getRequestProfile(),
+  ]);
 
   if (!user) {
     redirect("/login");
   }
-
-  // If user already has a profile, redirect to dashboard
-  const { data: existingProfile } = await supabase
-    .from("profiles")
-    .select("id")
-    .eq("id", user.id)
-    .single();
 
   if (existingProfile) {
     redirect("/dashboard");

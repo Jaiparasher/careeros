@@ -195,6 +195,21 @@ export function RecommendationAdvisorView({
 
   return (
     <div className="space-y-6">
+      {sessionResult?.partialErrors && sessionResult.partialErrors.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-800/80 bg-amber-950/40 p-3.5 text-xs text-amber-200 flex items-start gap-2.5"
+        >
+          <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <strong className="font-semibold block text-amber-100">
+              Some study sources failed to load cleanly
+            </strong>
+            <span>{sessionResult.partialErrors.join(" • ")}</span>
+          </div>
+        </div>
+      )}
+
       {/* Capacity & Control Header Card */}
       <div className="rounded-xl border border-neutral-800 bg-neutral-900/90 p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-neutral-800 pb-4">

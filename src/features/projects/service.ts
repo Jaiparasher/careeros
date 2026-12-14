@@ -532,27 +532,26 @@ export async function getProjectsSummaryStats(
   supabase: SupabaseClient,
   userId: string
 ): Promise<ProjectStats> {
-  const { data: projects } = await supabase
-    .from("projects")
-    .select("status")
-    .eq("user_id", userId);
+  const fetchActiveBugsCount = async () => {
+    try {
+      const { count } = await supabase
+        .from("project_bugs")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .in("status", ["open", "investigating"]);
+      return count || 0;
+    } catch {
+      // fallback if table not yet migrated
+      return 0;
+    }
+  };
 
-  const { data: features } = await supabase
-    .from("project_features")
-    .select("status")
-    .eq("user_id", userId);
-
-  let activeBugsCount = 0;
-  try {
-    const { count } = await supabase
-      .from("project_bugs")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .in("status", ["open", "investigating"]);
-    activeBugsCount = count || 0;
-  } catch {
-    // fallback if table not yet migrated
-  }
+  const [{ data: projects }, { data: features }, activeBugsCount] =
+    await Promise.all([
+      supabase.from("projects").select("status").eq("user_id", userId),
+      supabase.from("project_features").select("status").eq("user_id", userId),
+      fetchActiveBugsCount(),
+    ]);
 
   const pRows = projects || [];
   const fRows = features || [];

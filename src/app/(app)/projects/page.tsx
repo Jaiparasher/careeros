@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getRequestUser } from "@/lib/supabase/server";
 import {
   FolderGit2,
   Clock,
@@ -23,34 +23,43 @@ interface ProjectsPageProps {
     status?: string;
     type?: string;
     q?: string;
+    search?: string;
   }>;
 }
 
 export default async function ProjectsPage({ searchParams }: ProjectsPageProps) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const [{ supabase, user }, resolvedParams] = await Promise.all([
+    getRequestUser(),
+    searchParams,
+  ]);
 
   if (!user) {
     redirect("/login");
   }
 
-  // Ensure initial Lovable project is seeded if user has no projects
-  await seedLovableProjectIfEmpty(supabase, user.id);
-
-  const resolvedParams = await searchParams;
   const statusFilter = resolvedParams.status;
-  const searchQuery = (resolvedParams.q || "").toLowerCase().trim();
+  const hasStatusFilter = Boolean(statusFilter && statusFilter !== "all");
+  const searchQuery = (resolvedParams.q || resolvedParams.search || "").toLowerCase().trim();
 
-  const [allProjects, stats] = await Promise.all([
+  let [allProjects, stats] = await Promise.all([
     getProjects(
       supabase,
       user.id,
-      statusFilter && statusFilter !== "all" ? { status: statusFilter } : undefined
+      hasStatusFilter ? { status: statusFilter } : undefined
     ),
     getProjectsSummaryStats(supabase, user.id),
   ]);
+
+  // Only inspect initial Lovable starter seed when the user has zero projects
+  if (!hasStatusFilter && allProjects.length === 0 && (stats.total ?? 0) === 0) {
+    const seedRes = await seedLovableProjectIfEmpty(supabase, user.id);
+    if (seedRes.seeded) {
+      [allProjects, stats] = await Promise.all([
+        getProjects(supabase, user.id, undefined),
+        getProjectsSummaryStats(supabase, user.id),
+      ]);
+    }
+  }
 
   // Client-side text filter on name, summary, or technologies
   const filteredProjects = allProjects.filter((p) => {

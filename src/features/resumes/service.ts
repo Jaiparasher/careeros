@@ -1,3 +1,4 @@
+import path from "path";
 import { SupabaseClient } from "@supabase/supabase-js";
 import {
   ALLOWED_RESUME_MIME_TYPES,
@@ -8,11 +9,100 @@ import {
   ResumeJdAnalysis,
   UploadResumeInput,
 } from "./schema";
-import { extractResumeText } from "./text-extractor";
+import {
+  detectResumeMimeFromMagicBytes,
+  extractResumeText,
+  type ValidResumeMimeType,
+} from "./text-extractor";
 import { analyzeResumeAgainstJd } from "./analyzer";
 import { getAllSkills } from "@/features/interview/taxonomy";
 
 const BUCKET_NAME = "career-files";
+
+const EXPECTED_EXTENSION_BY_MIME: Record<ValidResumeMimeType, ".pdf" | ".docx"> = {
+  "application/pdf": ".pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+};
+
+function isMissingRpcError(error: { code?: string | null; message?: string | null } | null | undefined): boolean {
+  if (!error) return false;
+  const code = (error.code || "").toUpperCase();
+  const msg = (error.message || "").toLowerCase();
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    msg.includes("could not find the function") ||
+    (msg.includes("function") && msg.includes("does not exist"))
+  );
+}
+
+/**
+ * Validates resume upload size, declared MIME type, filename extension, and actual binary magic bytes.
+ * Rejects spoofed MIME types, corrupted payloads, and extension mismatches before storage writes.
+ */
+export function validateResumeUploadBinary(params: {
+  fileBuffer: Buffer;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+}): { mimeType: ValidResumeMimeType; extension: ".pdf" | ".docx" } {
+  const { fileBuffer, fileName, mimeType, fileSize } = params;
+
+  if (!fileBuffer || fileBuffer.length === 0 || fileSize <= 0) {
+    throw new Error("File is empty (0 bytes).");
+  }
+
+  const effectiveSize = Math.max(fileSize, fileBuffer.length);
+  if (effectiveSize > MAX_RESUME_FILE_SIZE_BYTES) {
+    throw new Error(
+      `File size (${(effectiveSize / (1024 * 1024)).toFixed(1)}MB) exceeds maximum limit of 10MB.`
+    );
+  }
+
+  const canonicalDeclared = (mimeType || "").trim().toLowerCase();
+  if (
+    !ALLOWED_RESUME_MIME_TYPES.includes(
+      canonicalDeclared as (typeof ALLOWED_RESUME_MIME_TYPES)[number]
+    )
+  ) {
+    throw new Error(
+      `Invalid file type "${mimeType}". Only PDF (.pdf) and Word (.docx) documents are permitted.`
+    );
+  }
+
+  const trimmedName = (fileName || "").trim();
+  const ext = path.posix.extname(trimmedName).toLowerCase();
+  if (ext !== ".pdf" && ext !== ".docx") {
+    throw new Error(
+      `Invalid file extension "${ext || "none"}". Only .pdf and .docx resume files are permitted.`
+    );
+  }
+
+  const expectedExt = EXPECTED_EXTENSION_BY_MIME[canonicalDeclared as ValidResumeMimeType];
+  if (ext !== expectedExt) {
+    throw new Error(
+      `File extension "${ext}" does not match declared type "${mimeType}". Upload a matching ${expectedExt} file.`
+    );
+  }
+
+  const detectedMime = detectResumeMimeFromMagicBytes(fileBuffer);
+  if (!detectedMime) {
+    throw new Error(
+      "Invalid binary file signature: uploaded file does not match a valid PDF (%PDF-) or DOCX (ZIP PK) resume."
+    );
+  }
+
+  if (detectedMime !== canonicalDeclared) {
+    throw new Error(
+      `Spoofed or mismatched file content: declared "${mimeType}" (${ext}), but binary bytes match "${detectedMime}". Upload rejected before storage.`
+    );
+  }
+
+  return {
+    mimeType: detectedMime,
+    extension: ext,
+  };
+}
 
 function sanitizeFileName(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -33,21 +123,12 @@ export class ResumeService {
     fileSize: number,
     metadata: UploadResumeInput
   ): Promise<ResumeRow> {
-    if (!ALLOWED_RESUME_MIME_TYPES.includes(mimeType as (typeof ALLOWED_RESUME_MIME_TYPES)[number])) {
-      throw new Error(
-        `Invalid file type "${mimeType}". Only PDF and Word (.docx) documents are permitted.`
-      );
-    }
-
-    if (fileSize <= 0) {
-      throw new Error("File is empty (0 bytes).");
-    }
-
-    if (fileSize > MAX_RESUME_FILE_SIZE_BYTES) {
-      throw new Error(
-        `File size (${(fileSize / (1024 * 1024)).toFixed(1)}MB) exceeds maximum limit of 10MB.`
-      );
-    }
+    const validatedBinary = validateResumeUploadBinary({
+      fileBuffer,
+      fileName,
+      mimeType,
+      fileSize,
+    });
 
     const cleanName = sanitizeFileName(fileName);
     const fileUuid = crypto.randomUUID();
@@ -58,7 +139,7 @@ export class ResumeService {
     const { error: uploadError } = await this.supabase.storage
       .from(BUCKET_NAME)
       .upload(storagePath, fileBuffer, {
-        contentType: mimeType,
+        contentType: validatedBinary.mimeType,
         upsert: false,
       });
 
@@ -70,7 +151,7 @@ export class ResumeService {
     let extractionStatus: "completed" | "failed" = "failed";
     let extractedText: string | null = null;
     try {
-      const extraction = await extractResumeText(fileBuffer, mimeType);
+      const extraction = await extractResumeText(fileBuffer, validatedBinary.mimeType);
       extractionStatus = extraction.status;
       extractedText = extraction.text || null;
     } catch {
@@ -173,17 +254,47 @@ export class ResumeService {
   }
 
   /**
-   * Fetches a single resume by ID.
+   * Fetches a single resume by ID (excluding soft-deleted records by default).
    */
-  async getResumeById(userId: string, resumeId: string): Promise<ResumeRow | null> {
-    const { data, error } = await this.supabase
+  async getResumeById(
+    userId: string,
+    resumeId: string,
+    options?: { includeDeleted?: boolean }
+  ): Promise<ResumeRow | null> {
+    let query = this.supabase
       .from("resumes")
       .select("*")
       .eq("id", resumeId)
-      .eq("user_id", userId)
-      .maybeSingle();
+      .eq("user_id", userId);
 
-    if (error || !data) return null;
+    if (!options?.includeDeleted) {
+      query = query.is("deleted_at", null);
+    }
+
+    const { data, error } = await query.maybeSingle();
+
+    if (error) {
+      if (
+        !options?.includeDeleted &&
+        (error.code === "42703" || error.code === "PGRST204" || error.message?.includes("deleted_at"))
+      ) {
+        const fallback = await this.supabase
+          .from("resumes")
+          .select("*")
+          .eq("id", resumeId)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (fallback.error) {
+          if (fallback.error.code === "22P02") return null;
+          throw new Error(`Failed to fetch resume: ${fallback.error.message}`);
+        }
+        return fallback.data ? this.mapResumeRow(fallback.data) : null;
+      }
+      if (error.code === "22P02") return null;
+      throw new Error(`Failed to fetch resume: ${error.message}`);
+    }
+
+    if (!data) return null;
     return this.mapResumeRow(data);
   }
 
@@ -218,54 +329,59 @@ export class ResumeService {
   }
 
   /**
-   * Sets one resume as primary, resetting any existing primary resume for this user.
-   * Uses an atomic PostgreSQL RPC when available, with a safe single-check fallback.
+   * Sets one active resume as primary, resetting any existing primary resume for this user.
+   * Uses an atomic PostgreSQL RPC when available, falling back ONLY for missing-RPC errors
+   * (PGRST202 / 42883) and never touching existing primary before verifying an active target.
    */
   async setPrimaryResume(userId: string, resumeId: string): Promise<ResumeRow> {
-    // 1. First verify target resume exists, belongs to user, and is not deleted
-    const target = await this.getResumeById(userId, resumeId);
-    if (!target) {
+    // 1. Confirm target resume exists, belongs to user, and is active (not soft-deleted)
+    const target = await this.getResumeById(userId, resumeId, { includeDeleted: false });
+    if (!target || target.deleted_at) {
       throw new Error("Target resume not found or access denied.");
     }
 
     // 2. Try atomic database RPC function first
-    const { data: rpcData, error: rpcError } = await this.supabase.rpc("set_primary_resume", {
-      p_resume_id: resumeId,
-    });
+    const hasRpc =
+      typeof (this.supabase as unknown as { rpc?: unknown }).rpc === "function";
 
-    if (!rpcError && rpcData) {
-      return this.mapResumeRow(rpcData);
+    if (hasRpc) {
+      const { data: rpcData, error: rpcError } = await this.supabase.rpc("set_primary_resume", {
+        p_resume_id: resumeId,
+      });
+
+      if (!rpcError && rpcData) {
+        return this.mapResumeRow(rpcData);
+      }
+
+      if (rpcError && !isMissingRpcError(rpcError)) {
+        throw new Error(`Failed to set primary resume: ${rpcError.message || "RPC error"}`);
+      }
+
+      if (!rpcError && !rpcData) {
+        throw new Error("Failed to set primary resume: Target resume not found or access denied.");
+      }
     }
 
-    // 3. Fallback if RPC is not yet created in live database (Migration 0009 pending)
-    try {
-      await this.supabase
-        .from("resumes")
-        .update({ is_primary: false })
-        .eq("user_id", userId)
-        .is("deleted_at", null);
-    } catch {
-      // Column may not exist in schema cache
+    // 3. Fallback ONLY when set_primary_resume RPC is genuinely absent (PGRST202 / 42883)
+    const { error: clearError } = await this.supabase
+      .from("resumes")
+      .update({ is_primary: false })
+      .eq("user_id", userId)
+      .eq("is_primary", true)
+      .is("deleted_at", null);
+
+    if (clearError) {
+      throw new Error(`Failed to clear existing primary resume: ${clearError.message}`);
     }
 
-    let { data, error } = await this.supabase
+    const { data, error } = await this.supabase
       .from("resumes")
       .update({ is_primary: true })
       .eq("id", resumeId)
       .eq("user_id", userId)
+      .is("deleted_at", null)
       .select()
       .single();
-
-    if (error && (error.message.includes("is_primary") || error.message.includes("column") || error.code === "PGRST204")) {
-      const res = await this.supabase
-        .from("resumes")
-        .select("*")
-        .eq("id", resumeId)
-        .eq("user_id", userId)
-        .single();
-      data = res.data;
-      error = res.error;
-    }
 
     if (error || !data) {
       throw new Error(`Failed to set primary resume: ${error?.message || "Not found"}`);
@@ -320,7 +436,7 @@ export class ResumeService {
    * Reports storage/database failures accurately to prevent orphaned files.
    */
   async deleteResume(userId: string, resumeId: string): Promise<boolean> {
-    const resume = await this.getResumeById(userId, resumeId);
+    const resume = await this.getResumeById(userId, resumeId, { includeDeleted: true });
     if (!resume) {
       throw new Error("Resume not found or access denied.");
     }
