@@ -15,11 +15,13 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { getQuestion, type DSAAttemptRow, type DSAQuestionRow } from "@/features/dsa/service";
 import { resolveQuestionPublicSpec } from "@/features/dsa/specs-service";
+import { fetchQuestionCodeDrafts } from "@/features/dsa/drafts-service";
 import { RecordAttemptModal } from "../components/record-attempt-modal";
 import { BookmarkButton } from "../components/bookmark-button";
 import { RevisionCardActions } from "./revision-card-actions";
 import { QuestionNotesForm } from "./question-notes-form";
 import { ProblemSpecPanels } from "./components/problem-spec-panels";
+import { CodeWorkspace } from "./components/code-workspace";
 
 function DifficultyBadge({ difficulty }: { difficulty: DSAQuestionRow["difficulty"] }) {
   return (
@@ -111,14 +113,17 @@ export default async function DSADetailPage({
 
   if (!question) notFound();
 
-  const publicSpec = await resolveQuestionPublicSpec(supabase, question);
+  const [publicSpec, draftsResult] = await Promise.all([
+    resolveQuestionPublicSpec(supabase, question),
+    fetchQuestionCodeDrafts(supabase, user.id, question.id),
+  ]);
 
   const pendingRevision = revisions.find((r) => r.status === "pending");
   const today = new Date().toISOString().slice(0, 10);
   const revisionDue = pendingRevision && pendingRevision.scheduled_for <= today;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-6">
       {/* Back nav */}
       <Link
         href="/dsa"
@@ -183,9 +188,9 @@ export default async function DSADetailPage({
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Left column: Problem Spec (Description, Hints, Editorial) + Metadata + Notes */}
-        <div className="lg:col-span-2 space-y-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left column: Problem Spec (Description, Hints, Editorial) + Metadata + Notes + History */}
+        <div className="lg:col-span-5 space-y-5">
           <ProblemSpecPanels spec={publicSpec} externalUrl={question.url} />
 
           {/* Metadata */}
@@ -349,8 +354,16 @@ export default async function DSADetailPage({
           </Card>
         </div>
 
-        {/* Right column: Revision card */}
-        <div className="space-y-5">
+        {/* Right column: Interactive CodeMirror IDE + Spaced Revision card */}
+        <div className="lg:col-span-7 space-y-5">
+          <CodeWorkspace
+            questionId={question.id}
+            spec={publicSpec}
+            initialDrafts={draftsResult.drafts}
+            initialLanguage={draftsResult.lastUpdatedLanguage}
+            draftSchemaReady={draftsResult.schemaReady}
+          />
+
           <Card className="border-neutral-800 bg-neutral-900">
             <CardHeader className="pb-3">
               <CardTitle className="text-sm font-semibold text-neutral-300 flex items-center gap-2">

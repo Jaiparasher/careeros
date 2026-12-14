@@ -8,10 +8,13 @@ import {
   rescheduleRevisionSchema,
   csvRowSchema,
   toggleBookmarkSchema,
+  saveDsaDraftSchema,
+  resetDsaDraftSchema,
 } from './schema'
 import { getRevisionStatus, getNextRevisionIntervalDays, getNextRevisionDate } from './revision'
 import { syncGrind75Collection, type SyncResult } from './grind75-sync'
 import { seedJavaBackendProblems, type JavaBackendSeedResult } from './specs-service'
+import { isMissingTableError } from './drafts-service'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -528,6 +531,93 @@ export async function seedJavaBackendProblemsAction(): Promise<ActionResult<Java
   }
 
   return { success: true, data: result }
+}
+
+// ─── Persistent Code Drafts ───────────────────────────────────────────────────
+
+export async function saveDsaDraftAction(input: {
+  questionId: string
+  language: string
+  code: string
+}): Promise<ActionResult<{ updatedAt: string }>> {
+  const parsed = saveDsaDraftSchema.safeParse(input)
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid code draft input.' }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  // Verify user owns target question before attempting upsert
+  const { data: ownedQuestion, error: qErr } = await supabase
+    .from('dsa_questions')
+    .select('id')
+    .eq('id', parsed.data.questionId)
+    .eq('user_id', user.id)
+    .maybeSingle()
+
+  if (qErr) return { success: false, error: qErr.message }
+  if (!ownedQuestion) return { success: false, error: 'Question not found.' }
+
+  const updatedAt = new Date().toISOString()
+  const { error: upsertErr } = await supabase
+    .from('dsa_code_drafts')
+    .upsert(
+      {
+        user_id: user.id,
+        question_id: parsed.data.questionId,
+        language: parsed.data.language,
+        code: parsed.data.code,
+        updated_at: updatedAt,
+      },
+      { onConflict: 'user_id,question_id,language' }
+    )
+
+  if (upsertErr) {
+    if (isMissingTableError(upsertErr)) {
+      return {
+        success: false,
+        error: 'Code draft persistence requires migration 0020 (dsa_code_drafts) on Supabase.',
+      }
+    }
+    return { success: false, error: upsertErr.message }
+  }
+
+  return { success: true, data: { updatedAt } }
+}
+
+export async function resetDsaDraftAction(input: {
+  questionId: string
+  language: string
+}): Promise<ActionResult> {
+  const parsed = resetDsaDraftSchema.safeParse(input)
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? 'Invalid reset input.' }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  const { error: delErr } = await supabase
+    .from('dsa_code_drafts')
+    .delete()
+    .eq('user_id', user.id)
+    .eq('question_id', parsed.data.questionId)
+    .eq('language', parsed.data.language)
+
+  if (delErr) {
+    if (isMissingTableError(delErr)) {
+      return {
+        success: false,
+        error: 'Code draft persistence requires migration 0020 (dsa_code_drafts) on Supabase.',
+      }
+    }
+    return { success: false, error: delErr.message }
+  }
+
+  return { success: true }
 }
 
 // ─── CSV import / export ─────────────────────────────────────────────────────

@@ -65,3 +65,14 @@ export const supportedCodeLanguageSchema = z.enum([
   'Python',
   'JavaScript',
 ])
+
+export const saveDsaDraftSchema = z.object({
+  questionId: z.string().uuid('Invalid question ID'),
+  language: supportedCodeLanguageSchema,
+  code: z.string().max(65536, 'Code draft cannot exceed 64 KB'),
+})
+
+export const resetDsaDraftSchema = z.object({
+  questionId: z.string().uuid('Invalid question ID'),
+  language: supportedCodeLanguageSchema,
+})
