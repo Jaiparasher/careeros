@@ -10,11 +10,16 @@ import {
   toggleBookmarkSchema,
   saveDsaDraftSchema,
   resetDsaDraftSchema,
+  executeDsaCodeSchema,
 } from './schema'
 import { getRevisionStatus, getNextRevisionIntervalDays, getNextRevisionDate } from './revision'
 import { syncGrind75Collection, type SyncResult } from './grind75-sync'
 import { seedJavaBackendProblems, type JavaBackendSeedResult } from './specs-service'
 import { isMissingTableError } from './drafts-service'
+import {
+  executeAndGradeDsaCode,
+  type ExecuteSubmissionResponse,
+} from './submission-service'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -733,4 +738,51 @@ export async function exportQuestionsCSVAction(): Promise<ActionResult<string>> 
 
   const csv = [header, ...rows].join('\n')
   return { success: true, data: csv }
+}
+
+// ─── Isolated Code Execution & Grading ────────────────────────────────────────
+
+export async function executeDsaCodeAction(input: {
+  questionId: string
+  language: string
+  code: string
+  mode: 'run' | 'submit'
+  customInput?: string
+  hintUsed?: boolean
+}): Promise<ActionResult<ExecuteSubmissionResponse>> {
+  const parsed = executeDsaCodeSchema.safeParse(input)
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? 'Invalid code execution request.',
+    }
+  }
+
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { success: false, error: 'Authentication required.' }
+
+  const res = await executeAndGradeDsaCode({
+    supabase,
+    userId: user.id,
+    questionId: parsed.data.questionId,
+    language: parsed.data.language,
+    userCode: parsed.data.code,
+    mode: parsed.data.mode,
+    customInput: parsed.data.customInput,
+    hintUsed: parsed.data.hintUsed,
+  })
+
+  if (!res.success) {
+    return { success: false, error: res.error }
+  }
+
+  if (parsed.data.mode === 'submit') {
+    revalidatePath('/dsa')
+    revalidatePath(`/dsa/${parsed.data.questionId}`)
+    revalidatePath('/dashboard')
+    revalidatePath('/planner')
+  }
+
+  return { success: true, data: res.data }
 }

@@ -173,7 +173,7 @@ console.log(\`[\${ans[0]},\${ans[1]}]\`);`,
     ],
     hiddenTests: [
       { orderIndex: 0, inputText: '3 3\n6', expectedOutput: '[0,1]' },
-      { orderIndex: 1, inputText: '-5 8 12 -3 4\n1', expectedOutput: '[0,4]' },
+      { orderIndex: 1, inputText: '-5 8 12 -3 4\n-1', expectedOutput: '[0,4]' },
       { orderIndex: 2, inputText: '1000000000 -1000000000 5\n0', expectedOutput: '[0,1]' },
     ],
   },

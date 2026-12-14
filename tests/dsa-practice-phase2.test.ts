@@ -18,6 +18,10 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
 import { saveDsaDraftSchema } from "@/features/dsa/schema";
 import { fetchQuestionCodeDrafts } from "@/features/dsa/drafts-service";
 import { saveDsaDraftAction, resetDsaDraftAction } from "@/features/dsa/actions";

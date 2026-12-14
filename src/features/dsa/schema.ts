@@ -76,3 +76,12 @@ export const resetDsaDraftSchema = z.object({
   questionId: z.string().uuid('Invalid question ID'),
   language: supportedCodeLanguageSchema,
 })
+
+export const executeDsaCodeSchema = z.object({
+  questionId: z.string().uuid('Invalid question ID'),
+  language: supportedCodeLanguageSchema,
+  code: z.string().min(1, 'Please enter solution code').max(65536, 'Code cannot exceed 64 KB'),
+  mode: z.enum(['run', 'submit']),
+  customInput: z.string().max(32768, 'Custom input cannot exceed 32 KB').optional(),
+  hintUsed: z.boolean().optional().default(false),
+})

@@ -64,5 +64,23 @@ export function getLatexCompilerConfig() {
   };
 }
 
+export const dsaRunnerEnvSchema = z.object({
+  DSA_RUNNER_WORKER_URL: z.string().url("DSA_RUNNER_WORKER_URL must be a valid URL").optional(),
+  DSA_RUNNER_SECRET: z.string().min(16, "DSA_RUNNER_SECRET must be at least 16 characters").optional(),
+});
+
+export function getDsaRunnerConfig() {
+  const rawUrl = process.env.DSA_RUNNER_WORKER_URL;
+  const workerUrl = rawUrl?.trim() || undefined;
+  const rawSecret = process.env.DSA_RUNNER_SECRET;
+  const secret = rawSecret?.trim() || undefined;
+
+  return {
+    workerUrl,
+    secret,
+    isConfigured: Boolean(workerUrl && secret && secret.length >= 16),
+  };
+}
+
 
 

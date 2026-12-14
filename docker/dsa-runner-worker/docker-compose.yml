@@ -1,0 +1,75 @@
+# CareerOS Isolated Multi-Language DSA Execution Worker
+# Network isolated (internal: true), read-only rootfs, non-root 1001:1001, dropped capabilities.
+
+services:
+  dsa-runner-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: careeros-dsa-runner:latest
+    container_name: careeros-dsa-runner
+    restart: unless-stopped
+    read_only: true
+    user: "1001:1001"
+    environment:
+      - PORT=8090
+      - NODE_ENV=production
+      - DSA_SANDBOX_DIR=/sandbox
+      - DSA_RUNNER_SECRET=${DSA_RUNNER_SECRET:?DSA_RUNNER_SECRET is required}
+    expose:
+      - "8090"
+    networks:
+      - dsa-worker-offline
+    pids_limit: 64
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+          pids: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid,nodev,mode=1777
+      - /sandbox:size=64M,exec,nosuid,nodev,uid=1001,gid=1001,mode=0700
+
+  dsa-worker-gateway:
+    image: careeros-dsa-runner:latest
+    container_name: careeros-dsa-runner-gateway
+    profiles:
+      - local-gateway
+    depends_on:
+      - dsa-runner-worker
+    restart: unless-stopped
+    read_only: true
+    user: "1001:1001"
+    command: ["node", "/app/gateway.js"]
+    environment:
+      - GATEWAY_PORT=8090
+      - WORKER_TARGET_HOST=dsa-runner-worker
+      - WORKER_TARGET_PORT=8090
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - dsa-worker-offline
+      - dsa-host-loopback
+    pids_limit: 32
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 64M
+          pids: 32
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+networks:
+  dsa-worker-offline:
+    driver: bridge
+    internal: true
+  dsa-host-loopback:
+    driver: bridge
