@@ -464,6 +464,13 @@ if (require.main === module) {
       `[dsa-runner-worker] Listening on 0.0.0.0:${port} (secret_configured=${configuredSecret.length >= 16})`
     );
   });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 }
 
 module.exports = { createServer, verifySecret, normalizeOutput, validateExecuteRequest };

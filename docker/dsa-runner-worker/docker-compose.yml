@@ -11,6 +11,7 @@ services:
     image: careeros-dsa-runner:latest
     container_name: careeros-dsa-runner
     restart: unless-stopped
+    init: true
     read_only: true
     user: "1001:1001"
     environment:
@@ -45,6 +46,7 @@ services:
     depends_on:
       - dsa-runner-worker
     restart: unless-stopped
+    init: true
     read_only: true
     user: "1001:1001"
     command: ["node", "/app/gateway.js"]

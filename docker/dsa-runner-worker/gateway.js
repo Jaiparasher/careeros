@@ -24,3 +24,10 @@ const server = net.createServer((clientSocket) => {
 server.listen(LISTEN_PORT, '0.0.0.0', () => {
   console.log(`[dsa-worker-gateway] Forwarding 0.0.0.0:${LISTEN_PORT} -> ${TARGET_HOST}:${TARGET_PORT}`);
 });
+
+const shutdown = () => {
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 1000).unref();
+};
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
