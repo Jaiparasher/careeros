@@ -106,24 +106,45 @@ const workerExecuteResponseSchema = z.object({
 })
 
 export class DockerDsaRunnerAdapter implements DsaRunnerAdapter {
-  private readonly workerUrl: string | undefined
-  private readonly workerSecret: string | undefined
+  private readonly explicitConfig?: { workerUrl?: string; workerSecret?: string }
 
   constructor(config?: { workerUrl?: string; workerSecret?: string }) {
+    this.explicitConfig = config
+  }
+
+  private resolveConfig(): { workerUrl: string | undefined; workerSecret: string | undefined } {
     const envCfg = getDsaRunnerConfig()
-    this.workerUrl = config?.workerUrl?.replace(/\/+$/, '') || envCfg.workerUrl?.replace(/\/+$/, '')
-    this.workerSecret = config?.workerSecret || envCfg.secret
+    const rawUrl =
+      this.explicitConfig && this.explicitConfig.workerUrl !== undefined
+        ? this.explicitConfig.workerUrl
+        : envCfg.workerUrl
+    const rawSecret =
+      this.explicitConfig && this.explicitConfig.workerSecret !== undefined
+        ? this.explicitConfig.workerSecret
+        : envCfg.secret
+
+    const workerUrl = rawUrl?.trim().replace(/\/+$/, '') || undefined
+    const workerSecret = rawSecret?.trim() || undefined
+    return { workerUrl, workerSecret }
   }
 
   preflight(): { configured: boolean; error?: string } {
     if (this.execute !== DockerDsaRunnerAdapter.prototype.execute) {
       return { configured: true }
     }
-    if (!this.workerUrl || !this.workerSecret) {
+    const { workerUrl, workerSecret } = this.resolveConfig()
+    if (!workerUrl || !workerSecret) {
       return {
         configured: false,
         error:
           'Isolated DSA execution worker is not configured (DSA_RUNNER_WORKER_URL / DSA_RUNNER_SECRET missing).',
+      }
+    }
+    if (workerSecret.length < 16) {
+      return {
+        configured: false,
+        error:
+          'DSA_RUNNER_SECRET must be at least 16 characters.',
       }
     }
     return { configured: true }
@@ -152,7 +173,8 @@ export class DockerDsaRunnerAdapter implements DsaRunnerAdapter {
       }
     }
 
-    if (!this.workerUrl || !this.workerSecret) {
+    const { workerUrl, workerSecret } = this.resolveConfig()
+    if (!workerUrl || !workerSecret || workerSecret.length < 16) {
       return {
         success: false,
         verdict: 'internal_error',
@@ -160,7 +182,7 @@ export class DockerDsaRunnerAdapter implements DsaRunnerAdapter {
         totalCount: options.testCases.length,
         runtimeMs: null,
         stderrExcerpt:
-          'Configuration Error: DSA_RUNNER_WORKER_URL and DSA_RUNNER_SECRET are required (fail-closed sandbox).',
+          'Configuration Error: DSA_RUNNER_WORKER_URL and DSA_RUNNER_SECRET (min 16 chars) are required (fail-closed sandbox).',
         failedCaseIndex: null,
         results: [],
         error: 'Isolated DSA execution worker is not configured',
@@ -171,11 +193,11 @@ export class DockerDsaRunnerAdapter implements DsaRunnerAdapter {
     const timeoutId = setTimeout(() => controller.abort(), 25_000)
 
     try {
-      const response = await fetch(`${this.workerUrl}/execute`, {
+      const response = await fetch(`${workerUrl}/execute`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Runner-Secret': this.workerSecret,
+          'X-Runner-Secret': workerSecret,
           Accept: 'application/json',
         },
         body: JSON.stringify(parsedReq.data),

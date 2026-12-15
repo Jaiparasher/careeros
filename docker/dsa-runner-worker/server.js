@@ -20,14 +20,24 @@ const MAX_BODY_BYTES = 256 * 1024;
 const MAX_SOURCE_BYTES = 128 * 1024;
 const MAX_TESTS = 25;
 const MAX_STREAM_BYTES = 64 * 1024;
-const COMPILE_TIMEOUT_MS = 12_000;
+const COMPILE_TIMEOUT_MS = 15_000;
 const SUPPORTED_LANGUAGES = new Set(['Java', 'C++', 'Python', 'JavaScript']);
 
+function normalizeSecret(val) {
+  if (typeof val !== 'string') return '';
+  return val.trim();
+}
+
 function verifySecret(reqSecret, configuredSecret) {
-  if (!configuredSecret || !reqSecret) return false;
-  const a = Buffer.from(String(reqSecret), 'utf8');
-  const b = Buffer.from(String(configuredSecret), 'utf8');
-  if (a.length !== b.length) return false;
+  const candidate = normalizeSecret(reqSecret);
+  const expected = normalizeSecret(configuredSecret);
+  if (!expected || !candidate) return false;
+  const a = Buffer.from(candidate, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) {
+    crypto.timingSafeEqual(b, b);
+    return false;
+  }
   return crypto.timingSafeEqual(a, b);
 }
 
@@ -201,7 +211,15 @@ async function executeSubmission(payload) {
       fs.writeFileSync(filePath, sourceCode, 'utf8');
       const compile = await runProcess(
         'javac',
-        ['-J-Xmx192m', '-encoding', 'UTF-8', 'Main.java'],
+        [
+          '-J-Xmx192m',
+          '-J-Xms16m',
+          '-J-XX:+UseSerialGC',
+          '-J-XX:TieredStopAtLevel=1',
+          '-encoding',
+          'UTF-8',
+          'Main.java',
+        ],
         { cwd: workDir, timeoutMs: COMPILE_TIMEOUT_MS }
       );
       if (compile.timedOut || compile.exitCode !== 0) {
@@ -342,8 +360,9 @@ async function executeSubmission(payload) {
 }
 
 function createServer(options = {}) {
-  const configuredSecret =
-    options.secret || process.env.DSA_RUNNER_SECRET || '';
+  const configuredSecret = normalizeSecret(
+    options.secret ?? process.env.DSA_RUNNER_SECRET ?? ''
+  );
 
   return http.createServer((req, res) => {
     if (req.method === 'GET' && req.url === '/health') {
@@ -359,12 +378,14 @@ function createServer(options = {}) {
     }
 
     if (req.method === 'POST' && req.url === '/execute') {
+      const rawRunnerHeader = req.headers['x-runner-secret'];
       const authHeader = req.headers['authorization'];
+      const headerSecret = typeof rawRunnerHeader === 'string' ? rawRunnerHeader : '';
       const bearer =
-        typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
-          ? authHeader.slice(7).trim()
+        !headerSecret && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+          ? authHeader.slice(7)
           : '';
-      const reqSecret = req.headers['x-runner-secret'] || bearer;
+      const reqSecret = headerSecret || bearer;
 
       if (!verifySecret(reqSecret, configuredSecret)) {
         res.writeHead(401, { 'Content-Type': 'application/json' });
@@ -431,9 +452,17 @@ function createServer(options = {}) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 8090);
-  const server = createServer();
+  const configuredSecret = normalizeSecret(process.env.DSA_RUNNER_SECRET ?? '');
+  if (!configuredSecret || configuredSecret.length < 16) {
+    console.error(
+      `[dsa-runner-worker] DSA_RUNNER_SECRET is missing or shorter than 16 characters (len=${configuredSecret.length}); requests will fail authentication.`
+    );
+  }
+  const server = createServer({ secret: configuredSecret });
   server.listen(port, '0.0.0.0', () => {
-    console.log(`[dsa-runner-worker] Listening on 0.0.0.0:${port}`);
+    console.log(
+      `[dsa-runner-worker] Listening on 0.0.0.0:${port} (secret_configured=${configuredSecret.length >= 16})`
+    );
   });
 }
 

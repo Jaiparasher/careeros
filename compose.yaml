@@ -1,0 +1,8 @@
+# CareerOS Root Docker Compose Entrypoint (DSA Execution Worker)
+# Enables running directly from repository root:
+#   docker compose --env-file .env.local up -d --force-recreate
+
+name: dsa-runner-worker
+
+include:
+  - path: docker/dsa-runner-worker/docker-compose.yml

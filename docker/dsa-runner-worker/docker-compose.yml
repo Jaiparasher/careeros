@@ -1,6 +1,8 @@
 # CareerOS Isolated Multi-Language DSA Execution Worker
 # Network isolated (internal: true), read-only rootfs, non-root 1001:1001, dropped capabilities.
 
+name: dsa-runner-worker
+
 services:
   dsa-runner-worker:
     build:
@@ -35,11 +37,11 @@ services:
       - /tmp:size=64M,noexec,nosuid,nodev,mode=1777
       - /sandbox:size=64M,exec,nosuid,nodev,uid=1001,gid=1001,mode=0700
 
+  # Loopback-only TCP forwarder (127.0.0.1:8090 -> dsa-runner-worker:8090)
+  # Bridges host-local Next.js to the offline runner without exposing dsa-runner-worker publicly.
   dsa-worker-gateway:
     image: careeros-dsa-runner:latest
     container_name: careeros-dsa-runner-gateway
-    profiles:
-      - local-gateway
     depends_on:
       - dsa-runner-worker
     restart: unless-stopped

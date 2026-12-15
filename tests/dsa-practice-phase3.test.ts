@@ -396,4 +396,66 @@ public class Main {
     expect(html).toContain("Submit");
     expect(html).toContain("Submissions (0)");
   });
+
+  it("normalizes shared secrets cleanly, resolves env dynamically, and surfaces 401 auth errors accurately", async () => {
+    expect(workerMod.verifySecret("  secret-1234567890\r\n", "secret-1234567890")).toBe(true);
+    expect(workerMod.verifySecret("secret-1234567890", "  secret-1234567890 \r")).toBe(true);
+    expect(workerMod.verifySecret("", "")).toBe(false);
+    expect(workerMod.verifySecret(undefined as unknown as string, "secret-1234567890")).toBe(false);
+
+    const prevUrl = process.env.DSA_RUNNER_WORKER_URL;
+    const prevSecret = process.env.DSA_RUNNER_SECRET;
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    try {
+      process.env.DSA_RUNNER_WORKER_URL = "http://127.0.0.1:8090/";
+      process.env.DSA_RUNNER_SECRET = "test-shared-secret-value-123456";
+
+      // Explicit empty override must not silently inherit process.env
+      const disabledAdapter = new DockerDsaRunnerAdapter({ workerUrl: "", workerSecret: "" });
+      expect(disabledAdapter.preflight().configured).toBe(false);
+
+      // Too-short secret must fail closed
+      const shortAdapter = new DockerDsaRunnerAdapter({
+        workerUrl: "http://127.0.0.1:8090",
+        workerSecret: "too-short",
+      });
+      expect(shortAdapter.preflight().configured).toBe(false);
+
+      // Default adapter created without explicit args resolves updated env dynamically
+      const dynamicAdapter = new DockerDsaRunnerAdapter();
+      expect(dynamicAdapter.preflight().configured).toBe(true);
+
+      process.env.DSA_RUNNER_SECRET = "  updated-shared-secret-value-999999  ";
+      fetchSpy.mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: false, error: "Unauthorized runner request." }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+      const authFailRes = await dynamicAdapter.execute({
+        language: "Java",
+        sourceCode: "public class Main { public static void main(String[] a) {} }",
+        testCases: [{ orderIndex: 0, inputText: "", expectedOutput: "" }],
+        redactOutputs: false,
+      });
+
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [, reqInit] = fetchSpy.mock.calls[0]!;
+      expect((reqInit?.headers as Record<string, string>)["X-Runner-Secret"]).toBe(
+        "updated-shared-secret-value-999999"
+      );
+      expect(authFailRes.success).toBe(false);
+      expect(authFailRes.stderrExcerpt).toBe(
+        "Runner authentication failed: rejected shared secret."
+      );
+    } finally {
+      fetchSpy.mockRestore();
+      if (prevUrl === undefined) delete process.env.DSA_RUNNER_WORKER_URL;
+      else process.env.DSA_RUNNER_WORKER_URL = prevUrl;
+      if (prevSecret === undefined) delete process.env.DSA_RUNNER_SECRET;
+      else process.env.DSA_RUNNER_SECRET = prevSecret;
+    }
+  });
 });
