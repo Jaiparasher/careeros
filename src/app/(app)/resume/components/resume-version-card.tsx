@@ -1,16 +1,16 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLoader, InlineSpinner } from "@/components/ui/loading";
 import {
   FileText,
   Download,
   Star,
   Trash2,
   Edit3,
-  Loader2,
   Calendar,
   HardDrive,
   Briefcase,
@@ -30,12 +30,15 @@ interface ResumeVersionCardProps {
 
 export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersionCardProps) {
   const [isDownloading, setIsDownloading] = useState(false);
+  const [activeAction, setActiveAction] = useState<"primary" | "delete" | null>(null);
   const [isPending, startTransition] = useTransition();
   const [showTextModal, setShowTextModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const actionLockRef = useRef(false);
   const router = useRouter();
 
   async function handleDownload() {
+    if (isDownloading) return;
     setError(null);
     setIsDownloading(true);
     try {
@@ -59,29 +62,49 @@ export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersion
   }
 
   function handleSetPrimary() {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+    setActiveAction("primary");
     setError(null);
     startTransition(async () => {
-      const res = await setPrimaryResumeAction(resume.id);
-      if (!res.success) {
-        setError(res.error || "Failed to set primary resume.");
-      } else {
-        router.refresh();
+      try {
+        const res = await setPrimaryResumeAction(resume.id);
+        if (!res.success) {
+          setError(res.error || "Failed to set primary resume.");
+        } else {
+          router.refresh();
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to set primary resume.");
+      } finally {
+        actionLockRef.current = false;
+        setActiveAction(null);
       }
     });
   }
 
   function handleDelete() {
+    if (actionLockRef.current) return;
     if (!window.confirm(`Are you sure you want to delete "${resume.version_label}"? This will remove the file permanently.`)) {
       return;
     }
 
+    actionLockRef.current = true;
+    setActiveAction("delete");
     setError(null);
     startTransition(async () => {
-      const res = await deleteResumeAction(resume.id);
-      if (!res.success) {
-        setError(res.error || "Failed to delete resume.");
-      } else {
-        router.refresh();
+      try {
+        const res = await deleteResumeAction(resume.id);
+        if (!res.success) {
+          setError(res.error || "Failed to delete resume.");
+        } else {
+          router.refresh();
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to delete resume.");
+      } finally {
+        actionLockRef.current = false;
+        setActiveAction(null);
       }
     });
   }
@@ -102,12 +125,12 @@ export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersion
       <div className="rounded-xl border border-neutral-800 bg-neutral-900/90 p-5 shadow-sm hover:border-neutral-700/80 transition flex flex-col justify-between">
         <div>
           {/* Header */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <div className="flex items-start gap-3 min-w-0">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-neutral-800 border border-neutral-700 text-emerald-400">
                 <FileText className="h-5 w-5" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="font-semibold text-neutral-100 text-sm md:text-base">
                     {resume.version_label}
@@ -129,12 +152,12 @@ export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersion
               variant="outline"
               className={
                 resume.extraction_status === "completed"
-                  ? "bg-emerald-950/60 text-emerald-400 border-emerald-800 text-[10px]"
+                  ? "shrink-0 bg-emerald-950/60 text-emerald-400 border-emerald-800 text-[10px]"
                   : resume.extraction_status === "manual"
-                  ? "bg-sky-950/60 text-sky-400 border-sky-800 text-[10px]"
+                  ? "shrink-0 bg-sky-950/60 text-sky-400 border-sky-800 text-[10px]"
                   : resume.extraction_status === "failed"
-                  ? "bg-amber-950/60 text-amber-400 border-amber-800 text-[10px]"
-                  : "bg-neutral-800 text-neutral-400 text-[10px]"
+                  ? "shrink-0 bg-amber-950/60 text-amber-400 border-amber-800 text-[10px]"
+                  : "shrink-0 bg-neutral-800 text-neutral-400 text-[10px]"
               }
             >
               {resume.extraction_status === "completed" && "Text Extracted"}
@@ -177,21 +200,23 @@ export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersion
 
         {/* Action Buttons */}
         <div className="mt-4 pt-3 border-t border-neutral-800 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={handleDownload}
-              disabled={isDownloading}
+              disabled={isDownloading || isPending}
               className="h-8 text-xs border-neutral-700 text-neutral-300 hover:bg-neutral-800 gap-1.5"
             >
               {isDownloading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <ButtonLoader size="xs" label="Downloading..." />
               ) : (
-                <Download className="h-3.5 w-3.5 text-neutral-400" />
+                <>
+                  <Download className="h-3.5 w-3.5 text-neutral-400" />
+                  Download
+                </>
               )}
-              Download
             </Button>
 
             <Button
@@ -229,7 +254,13 @@ export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersion
                 className="h-8 text-xs text-neutral-400 hover:text-emerald-400 hover:bg-emerald-950/30 gap-1"
                 title="Set as primary resume"
               >
-                <Star className="h-3.5 w-3.5" /> Make Primary
+                {isPending && activeAction === "primary" ? (
+                  <ButtonLoader size="xs" label="Updating..." />
+                ) : (
+                  <>
+                    <Star className="h-3.5 w-3.5" /> Make Primary
+                  </>
+                )}
               </Button>
             )}
 
@@ -242,7 +273,11 @@ export function ResumeVersionCard({ resume, onSelectForAnalysis }: ResumeVersion
               className="h-8 w-8 p-0 text-neutral-500 hover:text-rose-400 hover:bg-rose-950/30"
               title="Delete resume"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              {isPending && activeAction === "delete" ? (
+                <InlineSpinner size="xs" className="text-rose-400" label="Deleting resume" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
             </Button>
           </div>
         </div>

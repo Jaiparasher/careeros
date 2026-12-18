@@ -171,9 +171,17 @@ export default async function ProjectsPage({ searchParams }: ProjectsPageProps) 
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProjects.map((project) => (
-            <ProjectCard key={project.id} project={project} />
-          ))}
+          {filteredProjects.map((project) => {
+            const itemCounts = stats.countsByProjectId?.[project.id];
+            return (
+              <ProjectCard
+                key={project.id}
+                project={project}
+                featureCount={itemCounts?.features ?? 0}
+                bugCount={itemCounts?.bugs ?? 0}
+              />
+            );
+          })}
         </div>
       )}
     </div>

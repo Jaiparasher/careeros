@@ -30,22 +30,26 @@ export default async function ApplicationDetailPage({
     notFound();
   }
 
-  const application = await getApplicationById(supabase, user.id, id);
+  const optimizationsPromise =
+    typeof supabase?.from === "function"
+      ? supabase
+        .from("resume_optimizations")
+        .select("id, target_role, company_name, initial_score, final_score, status, created_at, updated_at")
+        .eq("user_id", user.id)
+        .eq("application_id", id)
+        .order("created_at", { ascending: false })
+      : Promise.resolve({ data: [] });
+
+  const [application, activity, rounds, optimizationsResult] = await Promise.all([
+    getApplicationById(supabase, user.id, id),
+    getApplicationActivity(supabase, user.id, id),
+    getInterviewRounds(supabase, user.id, id),
+    optimizationsPromise,
+  ]);
 
   if (!application) {
     notFound();
   }
-
-  const [activity, rounds, optimizationsResult] = await Promise.all([
-    getApplicationActivity(supabase, user.id, id),
-    getInterviewRounds(supabase, user.id, id),
-    supabase
-      .from("resume_optimizations")
-      .select("id, target_role, company_name, initial_score, final_score, status, created_at, updated_at")
-      .eq("user_id", user.id)
-      .eq("application_id", id)
-      .order("created_at", { ascending: false }),
-  ]);
 
   return (
     <ApplicationDetail

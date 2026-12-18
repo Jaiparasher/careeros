@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { ButtonLoader } from "@/components/ui/loading";
 import {
   parseScore,
   type MockInterviewQuestion,
@@ -93,8 +94,10 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
   const router = useRouter();
   const [session, setSession] = useState<MockInterviewSession>(initialSession);
   const [isPending, startTransition] = useTransition();
+  const [pendingActionLabel, setPendingActionLabel] = useState<string>("Processing with interviewer AI...");
   const [activeError, setActiveError] = useState<string | null>(null);
   const [draftStatusMsg, setDraftStatusMsg] = useState<string | null>(null);
+  const actionLockRef = useRef(false);
 
   const questions = session.questions || [];
   const totalCount = questions.length;
@@ -733,43 +736,51 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
   }
 
   function handlePauseAndSaveDraft(returnToSetup = false) {
-    if (!currentQuestion) return;
+    if (!currentQuestion || actionLockRef.current) return;
+    actionLockRef.current = true;
     stopAllVoiceActivity();
     setIsPaused(true);
     setActiveError(null);
     setDraftStatusMsg(null);
+    setPendingActionLabel(returnToSetup ? "Saving draft & exiting call..." : "Saving draft...");
 
     startTransition(async () => {
-      const res = await saveDraftAnswerAction({
-        sessionId: session.id,
-        questionId: currentQuestion.id,
-        answer: answerText,
-      });
+      try {
+        const res = await saveDraftAnswerAction({
+          sessionId: session.id,
+          questionId: currentQuestion.id,
+          answer: answerText,
+        });
 
-      if (!res.success) {
-        setActiveError(res.error || "Failed to save draft answer.");
-        return;
-      }
+        if (!res.success) {
+          setActiveError(res.error || "Failed to save draft answer.");
+          return;
+        }
 
-      if (res.question) {
-        setSession((prev) => ({
-          ...prev,
-          questions: (prev.questions ?? []).map((q) =>
-            q.id === res.question!.id ? { ...q, user_answer: res.question!.user_answer } : q
-          ),
-        }));
-      }
+        if (res.question) {
+          setSession((prev) => ({
+            ...prev,
+            questions: (prev.questions ?? []).map((q) =>
+              q.id === res.question!.id ? { ...q, user_answer: res.question!.user_answer } : q
+            ),
+          }));
+        }
 
-      if (returnToSetup) {
-        router.push("/interview");
-      } else {
-        setDraftStatusMsg("Draft saved & call paused (no AI tokens used).");
+        if (returnToSetup) {
+          router.push("/interview");
+        } else {
+          setDraftStatusMsg("Draft saved & call paused (no AI tokens used).");
+        }
+      } catch (err: unknown) {
+        setActiveError(err instanceof Error ? err.message : "Failed to save draft answer.");
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
   function handleSubmitAnswer(skip = false) {
-    if (!currentQuestion) return;
+    if (!currentQuestion || actionLockRef.current) return;
     stopAllVoiceActivity();
     clearRecordedClip();
 
@@ -783,62 +794,70 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
       return;
     }
 
+    actionLockRef.current = true;
     setActiveError(null);
     setDraftStatusMsg(null);
+    setPendingActionLabel(skip ? "Skipping question..." : "Evaluating your answer...");
     startTransition(async () => {
-      // Defer auto-finalizing when evaluating so the candidate can complete the spoken Follow-Up probe
-      // even on 1-question drills or the last question of a loop.
-      const res = await submitAnswerAction({
-        sessionId: session.id,
-        questionId: currentQuestion.id,
-        answer: answerText,
-        skip,
-        deferFinalize: !skip,
-      });
+      try {
+        // Defer auto-finalizing when evaluating so the candidate can complete the spoken Follow-Up probe
+        // even on 1-question drills or the last question of a loop.
+        const res = await submitAnswerAction({
+          sessionId: session.id,
+          questionId: currentQuestion.id,
+          answer: answerText,
+          skip,
+          deferFinalize: !skip,
+        });
 
-      if (!res.success) {
-        if (res.evaluationStatus === "failed") {
-          setSession((prev) => ({
-            ...prev,
-            questions: (prev.questions ?? []).map((q) =>
-              q.id === currentQuestion.id
-                ? {
-                    ...q,
-                    evaluation_status: "failed",
-                    user_answer: answerText.trim() || q.user_answer,
-                  }
-                : q
-            ),
-          }));
+        if (!res.success) {
+          if (res.evaluationStatus === "failed") {
+            setSession((prev) => ({
+              ...prev,
+              questions: (prev.questions ?? []).map((q) =>
+                q.id === currentQuestion.id
+                  ? {
+                      ...q,
+                      evaluation_status: "failed",
+                      user_answer: answerText.trim() || q.user_answer,
+                    }
+                  : q
+              ),
+            }));
+          }
+          setActiveError(res.error || "Failed to evaluate answer.");
+          return;
         }
-        setActiveError(res.error || "Failed to evaluate answer.");
-        return;
-      }
 
-      if (res.session) {
-        setSession((prev) => ({
-          ...res.session!,
-          questions: (res.session!.questions ?? []).map((nq) => {
-            const old = (prev.questions ?? []).find((oq) => oq.id === nq.id);
-            return {
-              ...nq,
-              question_type: nq.question_type ?? old?.question_type ?? null,
-            };
-          }),
-        }));
-        if (skip) {
-          if (res.session.status === "completed") {
-            router.refresh();
-          } else if (currentIndex < totalCount - 1) {
-            setCurrentIndex((prev) => prev + 1);
+        if (res.session) {
+          setSession((prev) => ({
+            ...res.session!,
+            questions: (res.session!.questions ?? []).map((nq) => {
+              const old = (prev.questions ?? []).find((oq) => oq.id === nq.id);
+              return {
+                ...nq,
+                question_type: nq.question_type ?? old?.question_type ?? null,
+              };
+            }),
+          }));
+          if (skip) {
+            if (res.session.status === "completed") {
+              router.refresh();
+            } else if (currentIndex < totalCount - 1) {
+              setCurrentIndex((prev) => prev + 1);
+            }
           }
         }
+      } catch (err: unknown) {
+        setActiveError(err instanceof Error ? err.message : "Failed to evaluate answer.");
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
   function handleSubmitFollowUp() {
-    if (!currentQuestion || !primaryFollowUp) return;
+    if (!currentQuestion || !primaryFollowUp || actionLockRef.current) return;
     stopAllVoiceActivity();
     clearRecordedClip();
 
@@ -847,67 +866,84 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
       return;
     }
 
+    actionLockRef.current = true;
     setActiveError(null);
+    setPendingActionLabel("Checking follow-up response...");
     startTransition(async () => {
-      const res = await submitFollowUpAnswerAction({
-        sessionId: session.id,
-        questionId: currentQuestion.id,
-        followUpQuestion: primaryFollowUp,
-        followUpAnswer: followUpAnswerText,
-        finalizeAfter: false,
-      });
+      try {
+        const res = await submitFollowUpAnswerAction({
+          sessionId: session.id,
+          questionId: currentQuestion.id,
+          followUpQuestion: primaryFollowUp,
+          followUpAnswer: followUpAnswerText,
+          finalizeAfter: false,
+        });
 
-      if (!res.success) {
-        setActiveError(res.error || "Failed to evaluate follow-up answer.");
-        return;
-      }
+        if (!res.success) {
+          setActiveError(res.error || "Failed to evaluate follow-up answer.");
+          return;
+        }
 
-      if (res.session) {
-        setSession((prev) => ({
-          ...res.session!,
-          questions: (res.session!.questions ?? []).map((nq) => {
-            const old = (prev.questions ?? []).find((oq) => oq.id === nq.id);
-            return {
-              ...nq,
-              question_type: nq.question_type ?? old?.question_type ?? null,
-            };
-          }),
-        }));
-      }
+        if (res.session) {
+          setSession((prev) => ({
+            ...res.session!,
+            questions: (res.session!.questions ?? []).map((nq) => {
+              const old = (prev.questions ?? []).find((oq) => oq.id === nq.id);
+              return {
+                ...nq,
+                question_type: nq.question_type ?? old?.question_type ?? null,
+              };
+            }),
+          }));
+        }
 
-      if (autoSpeak && res.followUpCoaching?.coachFeedback) {
-        speakText(res.followUpCoaching.coachFeedback);
+        if (autoSpeak && res.followUpCoaching?.coachFeedback) {
+          speakText(res.followUpCoaching.coachFeedback);
+        }
+      } catch (err: unknown) {
+        setActiveError(err instanceof Error ? err.message : "Failed to evaluate follow-up answer.");
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
   function handleRetry() {
-    if (!currentQuestion) return;
+    if (!currentQuestion || actionLockRef.current) return;
+    actionLockRef.current = true;
     setActiveError(null);
+    setPendingActionLabel("Retrying evaluation...");
     startTransition(async () => {
-      const res = await retryEvaluationAction({
-        sessionId: session.id,
-        questionId: currentQuestion.id,
-      });
+      try {
+        const res = await retryEvaluationAction({
+          sessionId: session.id,
+          questionId: currentQuestion.id,
+        });
 
-      if (!res.success) {
-        setActiveError(res.error || "Retry failed.");
-      } else if (res.session) {
-        setSession((prev) => ({
-          ...res.session!,
-          questions: (res.session!.questions ?? []).map((nq) => {
-            const old = (prev.questions ?? []).find((oq) => oq.id === nq.id);
-            return {
-              ...nq,
-              question_type: nq.question_type ?? old?.question_type ?? null,
-            };
-          }),
-        }));
+        if (!res.success) {
+          setActiveError(res.error || "Retry failed.");
+        } else if (res.session) {
+          setSession((prev) => ({
+            ...res.session!,
+            questions: (res.session!.questions ?? []).map((nq) => {
+              const old = (prev.questions ?? []).find((oq) => oq.id === nq.id);
+              return {
+                ...nq,
+                question_type: nq.question_type ?? old?.question_type ?? null,
+              };
+            }),
+          }));
+        }
+      } catch (err: unknown) {
+        setActiveError(err instanceof Error ? err.message : "Retry failed.");
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
   function handleEndInterview() {
+    if (actionLockRef.current) return;
     stopAllVoiceActivity();
     clearRecordedClip();
     if (
@@ -915,31 +951,50 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
         "Finish this interview call now and generate your final scorecard?"
       )
     ) {
+      actionLockRef.current = true;
+      setActiveError(null);
+      setPendingActionLabel("Finishing interview & generating scorecard...");
       startTransition(async () => {
-        const res = await finishInterviewAction(session.id);
-        if (res.success) {
-          stopCameraPreview();
-          router.refresh();
-        } else {
-          setActiveError(res.error || "Failed to finish interview.");
+        try {
+          const res = await finishInterviewAction(session.id);
+          if (res.success) {
+            stopCameraPreview();
+            router.refresh();
+          } else {
+            setActiveError(res.error || "Failed to finish interview.");
+          }
+        } catch (err: unknown) {
+          setActiveError(err instanceof Error ? err.message : "Failed to finish interview.");
+        } finally {
+          actionLockRef.current = false;
         }
       });
     }
   }
 
   function goToNext() {
+    if (actionLockRef.current) return;
     stopAllVoiceActivity();
     clearRecordedClip();
     if (currentIndex < totalCount - 1) {
       setCurrentIndex((prev) => prev + 1);
     } else {
+      actionLockRef.current = true;
+      setActiveError(null);
+      setPendingActionLabel("Completing interview session...");
       startTransition(async () => {
-        const res = await finishInterviewAction(session.id);
-        if (res.success) {
-          stopCameraPreview();
-          router.refresh();
-        } else {
-          setActiveError(res.error || "Failed to finish interview.");
+        try {
+          const res = await finishInterviewAction(session.id);
+          if (res.success) {
+            stopCameraPreview();
+            router.refresh();
+          } else {
+            setActiveError(res.error || "Failed to finish interview.");
+          }
+        } catch (err: unknown) {
+          setActiveError(err instanceof Error ? err.message : "Failed to finish interview.");
+        } finally {
+          actionLockRef.current = false;
         }
       });
     }
@@ -1734,9 +1789,13 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
               )}
 
               {isPending && (
-                <div className="p-3 rounded-lg bg-indigo-950/40 border border-indigo-800/60 flex items-center gap-2.5 text-xs text-indigo-200">
-                  <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin shrink-0" />
-                  <span>Processing with interviewer AI...</span>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="p-3 rounded-lg bg-indigo-950/40 border border-indigo-800/60 flex items-center gap-2.5 text-xs text-indigo-200"
+                >
+                  <div className="w-4 h-4 border-2 border-indigo-400 border-t-transparent rounded-full animate-spin motion-reduce:animate-none shrink-0" />
+                  <span>{pendingActionLabel}</span>
                 </div>
               )}
             </CardContent>
@@ -1774,8 +1833,14 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
                       disabled={isPending}
                       className="bg-rose-600 hover:bg-rose-500 text-white text-xs px-4 cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                      {isPending ? "Retrying..." : "Retry Evaluation"}
+                      {isPending ? (
+                        <ButtonLoader size="xs" label="Retrying..." />
+                      ) : (
+                        <>
+                          <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                          Retry Evaluation
+                        </>
+                      )}
                     </Button>
                   ) : (
                     <Button
@@ -1784,7 +1849,11 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
                       disabled={isPending || answerText.trim().length === 0}
                       className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 cursor-pointer"
                     >
-                      {isPending ? "Evaluating..." : "Submit Answer & Evaluate"}
+                      {isPending ? (
+                        <ButtonLoader size="xs" label="Evaluating..." />
+                      ) : (
+                        "Submit Answer & Evaluate"
+                      )}
                     </Button>
                   )}
                 </>
@@ -1807,7 +1876,11 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
                     disabled={isPending || followUpAnswerText.trim().length === 0}
                     className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 cursor-pointer"
                   >
-                    {isPending ? "Checking..." : "Submit Follow-Up"}
+                    {isPending ? (
+                      <ButtonLoader size="xs" label="Checking..." />
+                    ) : (
+                      "Submit Follow-Up"
+                    )}
                   </Button>
                 </div>
               ) : (
@@ -1822,8 +1895,14 @@ export function InterviewWorkspace({ session: initialSession }: Props) {
                     disabled={isPending}
                     className="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 flex items-center gap-1.5 cursor-pointer"
                   >
-                    {isLastQuestion ? "Finish & View Results" : "Next Question"}
-                    <ArrowRight className="w-3.5 h-3.5" />
+                    {isPending ? (
+                      <ButtonLoader size="xs" label="Finishing..." />
+                    ) : (
+                      <>
+                        {isLastQuestion ? "Finish & View Results" : "Next Question"}
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </>
+                    )}
                   </Button>
                 </div>
               )}

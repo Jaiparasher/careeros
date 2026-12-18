@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ButtonLoader } from "@/components/ui/loading";
 import {
   Sparkles,
   AlertTriangle,
@@ -40,6 +41,7 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
   const [editNotes, setEditNotes] = useState<string>("");
   const [isPending, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const actionLockRef = useRef(false);
 
   const categories = Array.from(new Set(topics.map((t) => t.category))).sort();
 
@@ -67,48 +69,64 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
   }
 
   function handleSave(topicId: string) {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
     startTransition(async () => {
       setErrorMsg(null);
-      const res = await updateTopicAssessmentAction({
-        topicId,
-        confidenceScore: editConfidence,
-        assessmentStatus: editStatus,
-        interviewReady: editReady,
-        evidenceNotes: editNotes || null,
-      });
+      try {
+        const res = await updateTopicAssessmentAction({
+          topicId,
+          confidenceScore: editConfidence,
+          assessmentStatus: editStatus,
+          interviewReady: editReady,
+          evidenceNotes: editNotes || null,
+        });
 
-      if (!res.success) {
-        setErrorMsg(res.error);
-        return;
-      }
+        if (!res.success) {
+          setErrorMsg(res.error);
+          return;
+        }
 
-      setTopics((prev) =>
-        prev.map((t) =>
-          t.id === topicId
-            ? {
+        setTopics((prev) =>
+          prev.map((t) =>
+            t.id === topicId
+              ? {
                 ...t,
                 confidence_score: editConfidence,
                 assessment_status: editStatus,
                 interview_ready: editReady,
                 evidence_notes: editNotes || null,
               }
-            : t
-        )
-      );
-      setEditingId(null);
-      router.refresh();
+              : t
+          )
+        );
+        setEditingId(null);
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to save topic assessment.");
+      } finally {
+        actionLockRef.current = false;
+      }
     });
   }
 
   function handleSeedDefault() {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
     startTransition(async () => {
       setErrorMsg(null);
-      const res = await seedDefaultTopicsAction();
-      if (!res.success) {
-        setErrorMsg(res.error);
-        return;
+      try {
+        const res = await seedDefaultTopicsAction();
+        if (!res.success) {
+          setErrorMsg(res.error);
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to seed topics.");
+      } finally {
+        actionLockRef.current = false;
       }
-      router.refresh();
     });
   }
 
@@ -130,7 +148,11 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
           disabled={isPending}
           className="bg-amber-600 hover:bg-amber-500 text-neutral-900 font-semibold"
         >
-          {isPending ? "Seeding..." : "Seed Topics from Resume Catalog"}
+          {isPending ? (
+            <ButtonLoader size="xs" label="Seeding..." />
+          ) : (
+            "Seed Topics from Resume Catalog"
+          )}
         </Button>
       </Card>
     );
@@ -241,13 +263,12 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                       </Badge>
                       <Badge
                         variant="outline"
-                        className={`text-[10px] ${
-                          topic.priority === "high"
+                        className={`text-[10px] ${topic.priority === "high"
                             ? "border-red-900 text-red-400 bg-red-950/20"
                             : topic.priority === "low"
-                            ? "border-neutral-800 text-neutral-500"
-                            : "border-amber-900 text-amber-400 bg-amber-950/20"
-                        }`}
+                              ? "border-neutral-800 text-neutral-500"
+                              : "border-amber-900 text-amber-400 bg-amber-950/20"
+                          }`}
                       >
                         {topic.priority} priority
                       </Badge>
@@ -276,15 +297,14 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
 
                         <Badge
                           variant="outline"
-                          className={`text-xs ${
-                            topic.assessment_status === "strong"
+                          className={`text-xs ${topic.assessment_status === "strong"
                               ? "border-emerald-700 text-emerald-400 bg-emerald-950/20"
                               : topic.assessment_status === "progressing"
-                              ? "border-cyan-700 text-cyan-400 bg-cyan-950/20"
-                              : topic.assessment_status === "needs_work"
-                              ? "border-amber-700 text-amber-400 bg-amber-950/20"
-                              : "border-neutral-800 text-neutral-500"
-                          }`}
+                                ? "border-cyan-700 text-cyan-400 bg-cyan-950/20"
+                                : topic.assessment_status === "needs_work"
+                                  ? "border-amber-700 text-amber-400 bg-amber-950/20"
+                                  : "border-neutral-800 text-neutral-500"
+                            }`}
                         >
                           {topic.assessment_status.replace("_", " ")}
                         </Badge>
@@ -298,6 +318,7 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={isPending}
                           onClick={() => handleStartEdit(topic)}
                           className="h-6 text-xs text-neutral-400 hover:text-neutral-200 px-2"
                         >
@@ -312,7 +333,13 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                           disabled={isPending}
                           className="h-6 text-xs bg-amber-600 hover:bg-amber-500 text-neutral-900 font-semibold flex items-center gap-1"
                         >
-                          <Save className="h-3 w-3" /> Save
+                          {isPending ? (
+                            <ButtonLoader size="xs" label="Saving..." />
+                          ) : (
+                            <>
+                              <Save className="h-3 w-3" /> Save
+                            </>
+                          )}
                         </Button>
                         <Button
                           variant="ghost"
@@ -342,16 +369,14 @@ export function TopicMatrix({ initialTopics }: TopicMatrixProps) {
                             aria-label={`Confidence ${val}`}
                             aria-pressed={editConfidence === val}
                             onClick={() => setEditConfidence(val)}
-                            className={`p-1 rounded ${
-                              (editConfidence ?? 0) >= val
+                            className={`p-1 rounded ${(editConfidence ?? 0) >= val
                                 ? "text-amber-400"
                                 : "text-neutral-600 hover:text-neutral-400"
-                            }`}
+                              }`}
                           >
                             <Star
-                              className={`h-4 w-4 ${
-                                (editConfidence ?? 0) >= val ? "fill-amber-400" : ""
-                              }`}
+                              className={`h-4 w-4 ${(editConfidence ?? 0) >= val ? "fill-amber-400" : ""
+                                }`}
                             />
                           </button>
                         ))}

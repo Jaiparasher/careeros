@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,15 @@ export function EditProjectModal({ project }: EditProjectModalProps) {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !isPending && !isDeleting) setIsOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isPending, isDeleting]);
 
   const [formData, setFormData] = useState({
     name: project.name || "",
@@ -84,15 +93,26 @@ export function EditProjectModal({ project }: EditProjectModalProps) {
   }
 
   function handleDelete() {
+    if (isDeleting) return;
     setIsDeleting(true);
+    setError(null);
     startTransition(async () => {
-      const res = await deleteProjectAction(project.id);
-      if (!res.success) {
-        setError(res.error || "Failed to delete project");
-        setIsDeleting(false);
-      } else {
-        router.push("/projects");
-        router.refresh();
+      let didNavigate = false;
+      try {
+        const res = await deleteProjectAction(project.id);
+        if (!res.success) {
+          setError(res.error || "Failed to delete project");
+        } else {
+          didNavigate = true;
+          router.push("/projects");
+          router.refresh();
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to delete project");
+      } finally {
+        if (!didNavigate) {
+          setIsDeleting(false);
+        }
       }
     });
   }
@@ -114,12 +134,17 @@ export function EditProjectModal({ project }: EditProjectModalProps) {
       </Button>
 
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-project-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
+        >
           <div className="relative w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between p-5 border-b border-neutral-800">
               <div>
-                <h2 className="text-base font-semibold text-neutral-100">
+                <h2 id="edit-project-modal-title" className="text-base font-semibold text-neutral-100">
                   Edit Project Settings
                 </h2>
                 <p className="text-xs text-neutral-400 mt-0.5">
@@ -129,6 +154,7 @@ export function EditProjectModal({ project }: EditProjectModalProps) {
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
+                aria-label="Close modal"
                 className="text-neutral-400 hover:text-neutral-200 p-1 rounded-lg"
               >
                 <X className="h-4 w-4" />

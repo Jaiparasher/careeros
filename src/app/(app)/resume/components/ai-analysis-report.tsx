@@ -40,12 +40,14 @@ interface AiAnalysisReportProps {
   report: AiResumeJdAnalysisReport;
   applications: ApplicationOption[];
   onRerun?: () => void;
+  isRerunning?: boolean;
 }
 
 export function AiAnalysisReport({
   report,
   applications,
   onRerun,
+  isRerunning = false,
 }: AiAnalysisReportProps) {
   const [selectedAppId, setSelectedAppId] = useState<string>(
     report.applicationId || ""
@@ -129,10 +131,11 @@ export function AiAnalysisReport({
                 variant="outline"
                 size="sm"
                 onClick={onRerun}
+                disabled={isRerunning}
                 className="border-neutral-700 text-neutral-300 hover:text-neutral-100"
               >
-                <RotateCw className="h-3.5 w-3.5 mr-1.5" />
-                Rerun
+                <RotateCw className={`h-3.5 w-3.5 mr-1.5 ${isRerunning ? "animate-spin motion-reduce:animate-none" : ""}`} />
+                {isRerunning ? "Rerunning..." : "Rerun"}
               </Button>
             )}
           </div>

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import {
   createOptimizationSchema,
   CreateOptimizationInput,
@@ -131,9 +132,7 @@ export async function createOptimizationAction(rawInput: CreateOptimizationInput
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -162,9 +161,7 @@ export async function recompileVersionAction(params: {
 }) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -180,7 +177,17 @@ export async function recompileVersionAction(params: {
       };
     }
 
-    // Verify optimization ownership
+    // Placeholder Hard Gate: fail fast before querying database if unresolved placeholders remain
+    const placeholderCheck = validateNoUnresolvedPlaceholders(latexSource);
+    if (!placeholderCheck.valid) {
+      return {
+        success: false,
+        error: placeholderCheck.errorSummary,
+        placeholderErrors: placeholderCheck.matches,
+      };
+    }
+
+    // Verify optimization ownership before querying version history
     const { data: opt, error: optErr } = await supabase
       .from("resume_optimizations")
       .select("id")
@@ -202,16 +209,6 @@ export async function recompileVersionAction(params: {
       .limit(1);
 
     const nextVer = (versions?.[0]?.version_number || 0) + 1;
-
-    // Placeholder Hard Gate: block compilation if unresolved placeholders remain in content
-    const placeholderCheck = validateNoUnresolvedPlaceholders(latexSource);
-    if (!placeholderCheck.valid) {
-      return {
-        success: false,
-        error: placeholderCheck.errorSummary,
-        placeholderErrors: placeholderCheck.matches,
-      };
-    }
 
     // Resolve persisted optimization assets server-side from private storage (no public URLs)
     const assetService = new OptimizerAssetService(supabase);
@@ -319,9 +316,7 @@ export async function autoFitOnePageAction(params: {
 }) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -433,9 +428,7 @@ export async function repairSyntaxAction(params: {
 }) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -489,9 +482,7 @@ export async function repairSyntaxAction(params: {
 export async function getSignedPdfUrlAction(storagePath: string) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -600,9 +591,7 @@ export async function saveMasterTemplateAction(rawInput: SaveLatexTemplateInput)
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -622,9 +611,7 @@ export async function saveMasterTemplateAction(rawInput: SaveLatexTemplateInput)
 export async function setDefaultTemplateAction(templateId: string) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -644,9 +631,7 @@ export async function setDefaultTemplateAction(templateId: string) {
 export async function deleteTemplateAction(templateId: string) {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -682,9 +667,7 @@ export async function linkOptimizationToApplicationAction(params: {
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -747,9 +730,7 @@ export async function uploadOptimizationAssetAction(formData: FormData): Promise
 }> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -803,9 +784,7 @@ export async function listOptimizationAssetsAction(optimizationId: string): Prom
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -835,9 +814,7 @@ export async function deleteOptimizationAssetAction(params: {
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -868,9 +845,7 @@ export async function deleteOptimizationAction(optimizationId: string): Promise<
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -900,9 +875,7 @@ export async function retryOptimizationAssetCleanupAction(options?: {
 }> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };
@@ -922,9 +895,7 @@ export async function retryOptimizationAssetCleanupAction(options?: {
 export async function listPendingAssetCleanupAction() {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    const { user } = await verifySessionUser(supabase);
 
     if (!user) {
       return { success: false, error: "Authentication required" };

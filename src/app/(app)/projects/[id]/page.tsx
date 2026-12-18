@@ -35,16 +35,15 @@ export default async function ProjectDetailPage({
     notFound();
   }
 
-  const project = await getProjectById(supabase, user.id, id);
+  const [project, features, bugs] = await Promise.all([
+    getProjectById(supabase, user.id, id),
+    getProjectFeatures(supabase, user.id, id),
+    getProjectBugs(supabase, user.id, id),
+  ]);
 
   if (!project) {
     notFound();
   }
-
-  const [features, bugs] = await Promise.all([
-    getProjectFeatures(supabase, user.id, id),
-    getProjectBugs(supabase, user.id, id),
-  ]);
 
   return (
     <ProjectWorkspace

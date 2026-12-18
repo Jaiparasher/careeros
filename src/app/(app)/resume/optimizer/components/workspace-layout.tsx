@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useRef, useState, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { InlineSpinner } from "@/components/ui/loading";
 import {
   FileText,
   Download,
@@ -84,9 +85,14 @@ export function WorkspaceLayout({
   const [isCompiling, setIsCompiling] = useState(false);
   const [isAutoFitting, setIsAutoFitting] = useState(false);
   const [isRepairing, setIsRepairing] = useState(false);
+  const [isSwitchingVersion, setIsSwitchingVersion] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [copiedTex, setCopiedTex] = useState(false);
+  const actionLockRef = useRef(false);
+  const versionRequestSeqRef = useRef(0);
+
+  const isAnyActionBusy = isCompiling || isAutoFitting || isRepairing || isDeletingOpt;
 
   const activeVersion = versions[currentVersionIndex] || versions[0];
   const isOnePage =
@@ -136,22 +142,39 @@ export function WorkspaceLayout({
   );
 
   async function selectVersion(idx: number) {
+    if (isAnyActionBusy) return;
     const ver = versions[idx];
     if (!ver) return;
+    const requestSeq = ++versionRequestSeqRef.current;
     setCurrentVersionIndex(idx);
     setLatexCode(ver.latex_source);
     setErrorMessage(null);
 
     if (ver.storage_path && isCompiledStatus(ver.compiler_status)) {
-      const urlRes = await getSignedPdfUrlAction(ver.storage_path);
-      if (urlRes.success && urlRes.signedUrl) {
-        setSignedPdfUrl(urlRes.signedUrl);
-        setSignedPdfVersionId(ver.id);
-      } else if (urlRes.error) {
+      setIsSwitchingVersion(true);
+      try {
+        const urlRes = await getSignedPdfUrlAction(ver.storage_path);
+        if (requestSeq !== versionRequestSeqRef.current) return;
+        if (urlRes.success && urlRes.signedUrl) {
+          setSignedPdfUrl(urlRes.signedUrl);
+          setSignedPdfVersionId(ver.id);
+        } else if (urlRes.error) {
+          setSignedPdfUrl(null);
+          setSignedPdfVersionId(null);
+          setErrorMessage(urlRes.error);
+        }
+      } catch (err: unknown) {
+        if (requestSeq !== versionRequestSeqRef.current) return;
         setSignedPdfUrl(null);
         setSignedPdfVersionId(null);
-        setErrorMessage(urlRes.error);
+        setErrorMessage(err instanceof Error ? err.message : "Failed to load PDF preview.");
+      } finally {
+        if (requestSeq === versionRequestSeqRef.current) {
+          setIsSwitchingVersion(false);
+        }
       }
+    } else {
+      setIsSwitchingVersion(false);
     }
   }
 
@@ -176,6 +199,8 @@ export function WorkspaceLayout({
   }
 
   async function handleRecompile() {
+    if (actionLockRef.current || isAnyActionBusy) return;
+    actionLockRef.current = true;
     setIsCompiling(true);
     setErrorMessage(null);
     setStatusMessage("Recompiling LaTeX with isolated Tectonic worker...");
@@ -215,11 +240,14 @@ export function WorkspaceLayout({
       setErrorMessage(msg);
       setStatusMessage(null);
     } finally {
+      actionLockRef.current = false;
       setIsCompiling(false);
     }
   }
 
   async function handleAutoFit() {
+    if (actionLockRef.current || isAnyActionBusy) return;
+    actionLockRef.current = true;
     setIsAutoFitting(true);
     setErrorMessage(null);
     setStatusMessage("Running safe content compaction (shortening wording while preserving metrics & dates)...");
@@ -262,11 +290,14 @@ export function WorkspaceLayout({
       setErrorMessage(msg);
       setStatusMessage(null);
     } finally {
+      actionLockRef.current = false;
       setIsAutoFitting(false);
     }
   }
 
   async function handleRepairSyntax() {
+    if (actionLockRef.current || isAnyActionBusy) return;
+    actionLockRef.current = true;
     setIsRepairing(true);
     setErrorMessage(null);
     setStatusMessage("Running bounded LaTeX syntax repair with Gemini (preamble locked)...");
@@ -302,6 +333,7 @@ export function WorkspaceLayout({
       setErrorMessage(msg);
       setStatusMessage(null);
     } finally {
+      actionLockRef.current = false;
       setIsRepairing(false);
     }
   }
@@ -332,20 +364,27 @@ export function WorkspaceLayout({
   }
 
   async function handleDeleteOptimization() {
+    if (actionLockRef.current || isAnyActionBusy) return;
+    actionLockRef.current = true;
     setIsDeletingOpt(true);
     setErrorMessage(null);
+    let didNavigate = false;
     try {
       const res = await deleteOptimizationAction(optimization.id);
       if (!res.success) {
         setErrorMessage(res.error || "Failed to delete optimization.");
-        setIsDeletingOpt(false);
         return;
       }
+      didNavigate = true;
       router.push("/resume/optimizer");
       router.refresh();
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
-      setIsDeletingOpt(false);
+    } finally {
+      if (!didNavigate) {
+        actionLockRef.current = false;
+        setIsDeletingOpt(false);
+      }
     }
   }
 
@@ -500,9 +539,9 @@ export function WorkspaceLayout({
             <button
               type="button"
               onClick={() => setConfirmDeleteOpt(true)}
-              disabled={isDeletingOpt}
+              disabled={isAnyActionBusy}
               aria-label="Delete optimization run"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-neutral-900 text-neutral-400 hover:text-red-300 hover:border-red-800/60 border border-neutral-800 transition"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-neutral-900 text-neutral-400 hover:text-red-300 hover:border-red-800/60 border border-neutral-800 transition disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Delete</span>
@@ -646,8 +685,9 @@ export function WorkspaceLayout({
                       <button
                         type="button"
                         key={ver.id}
+                        disabled={isAnyActionBusy}
                         onClick={() => selectVersion(idx)}
-                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition ${
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-mono transition disabled:opacity-50 ${
                           idx === currentVersionIndex
                             ? "bg-neutral-800 text-sky-300 border border-sky-600 font-bold"
                             : failedVer
@@ -660,6 +700,9 @@ export function WorkspaceLayout({
                       </button>
                     );
                   })}
+                  {isSwitchingVersion && (
+                    <InlineSpinner size="xs" className="text-sky-400 ml-1" label="Loading PDF version" />
+                  )}
                 </div>
               ) : (
                 <span className="text-[10px] text-neutral-500 font-mono">
@@ -674,21 +717,25 @@ export function WorkspaceLayout({
             <button
               type="button"
               onClick={handleRecompile}
-              disabled={isCompiling || detectedPlaceholders.length > 0}
+              disabled={isAnyActionBusy || detectedPlaceholders.length > 0}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-700 text-white hover:bg-emerald-600 transition disabled:opacity-50"
             >
-              <RefreshCw className={`h-3 w-3 ${isCompiling ? "animate-spin" : ""}`} />
+              <RefreshCw className={`h-3 w-3 ${isCompiling ? "animate-spin motion-reduce:animate-none" : ""}`} />
               <span>{isCompiling ? "Compiling..." : "Recompile"}</span>
             </button>
 
             <button
               type="button"
               onClick={handleAutoFit}
-              disabled={isAutoFitting || isOnePage || !activeVersionHasPdf}
+              disabled={isAnyActionBusy || isOnePage || !activeVersionHasPdf}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-neutral-800 text-neutral-200 hover:bg-neutral-700 border border-neutral-700 transition disabled:opacity-50"
               title="Condenses wording by 4-6 lines using AI while preserving formatting, dates and metrics"
             >
-              <Wand2 className="h-3 w-3 text-purple-400" />
+              {isAutoFitting ? (
+                <InlineSpinner size="xs" className="text-purple-400" />
+              ) : (
+                <Wand2 className="h-3 w-3 text-purple-400" />
+              )}
               <span>{isAutoFitting ? "Compacting (AI)..." : "Auto-Fit Content (1 Page)"}</span>
             </button>
 
@@ -697,10 +744,14 @@ export function WorkspaceLayout({
               <button
                 type="button"
                 onClick={handleRepairSyntax}
-                disabled={isRepairing}
+                disabled={isAnyActionBusy}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-red-950/50 text-red-300 border border-red-800 hover:bg-red-900/50 transition disabled:opacity-50"
               >
-                <Sparkles className="h-3 w-3 text-red-400" />
+                {isRepairing ? (
+                  <InlineSpinner size="xs" className="text-red-400" />
+                ) : (
+                  <Sparkles className="h-3 w-3 text-red-400" />
+                )}
                 <span>{isRepairing ? "Repairing..." : "Fix Syntax"}</span>
               </button>
             )}

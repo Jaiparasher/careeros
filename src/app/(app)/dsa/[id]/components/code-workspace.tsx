@@ -7,7 +7,6 @@ import {
   Code2,
   Save,
   RotateCcw,
-  Loader2,
   Check,
   Terminal,
   AlertCircle,
@@ -24,11 +23,16 @@ import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import {
+  DEFAULT_GENERIC_STARTER_CODE,
   SUPPORTED_CODE_LANGUAGES,
   type DSAProblemSpec,
   type SupportedCodeLanguage,
 } from "@/features/dsa/specs-types";
-import { DEFAULT_GENERIC_STARTER_CODE } from "@/features/dsa/drafts-service";
+import {
+  ButtonLoader,
+  CodeExecutionLoader,
+  InlineSpinner,
+} from "@/components/ui/loading";
 import {
   saveDsaDraftAction,
   resetDsaDraftAction,
@@ -51,8 +55,24 @@ const DynamicCodeEditorPane = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[440px] flex items-center justify-center bg-neutral-950 text-xs text-neutral-500 font-mono">
-        Loading CodeMirror workspace...
+      <div
+        role="status"
+        aria-label="Loading code editor"
+        className="h-[440px] border-t border-neutral-800 bg-neutral-950 p-4 space-y-3 animate-pulse motion-reduce:animate-none"
+      >
+        <div className="flex items-center gap-2 text-xs text-neutral-400 font-mono">
+          <InlineSpinner size="xs" className="text-blue-400" />
+          <span>Loading code editor...</span>
+        </div>
+        <div className="space-y-2.5 pt-2">
+          {[68, 52, 82, 60, 74, 48, 64].map((w, idx) => (
+            <div
+              key={idx}
+              className="h-3 rounded bg-neutral-800/70"
+              style={{ width: `${w}%` }}
+            />
+          ))}
+        </div>
       </div>
     ),
   }
@@ -161,59 +181,93 @@ export function CodeWorkspace({
   const [isSaving, startSaving] = useTransition();
   const [isResetting, startResetting] = useTransition();
   const [isExecuting, startExecuting] = useTransition();
+  const [executingMode, setExecutingMode] = useState<"samples" | "custom" | "submit" | null>(null);
   const [isCoaching, startCoaching] = useTransition();
+  const [coachingKind, setCoachingKind] = useState<"hint" | "review" | null>(null);
   const [isStartingVoice, startVoiceDefense] = useTransition();
-  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSaveTimersRef = useRef<Partial<Record<SupportedCodeLanguage, ReturnType<typeof setTimeout>>>>({});
+  const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const executingLockRef = useRef(false);
+  const coachingLockRef = useRef(false);
+  const voiceLockRef = useRef(false);
+  const buffersRef = useRef(buffers);
+  const languageRef = useRef(language);
+  const dirtyLanguagesRef = useRef(dirtyLanguages);
+
+  buffersRef.current = buffers;
+  languageRef.current = language;
+  dirtyLanguagesRef.current = dirtyLanguages;
 
   const currentCode = buffers[language];
   const isDirty = dirtyLanguages.has(language);
+
+  useEffect(() => {
+    setSubmissions(initialSubmissions);
+  }, [initialSubmissions]);
+
+  const showTransientStatus = useCallback((msg: string) => {
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    setStatusMessage(msg);
+    statusTimerRef.current = setTimeout(() => {
+      setStatusMessage(null);
+    }, 2000);
+  }, []);
 
   const persistDraft = useCallback(
     (targetLang: SupportedCodeLanguage, codeToSave: string) => {
       setErrorMessage(null);
       startSaving(async () => {
-        const res = await saveDsaDraftAction({
-          questionId,
-          language: targetLang,
-          code: codeToSave,
-        });
-        if (!res.success) {
-          setErrorMessage(res.error);
-          return;
+        try {
+          const res = await saveDsaDraftAction({
+            questionId,
+            language: targetLang,
+            code: codeToSave,
+          });
+          if (!res.success) {
+            setErrorMessage(res.error);
+            return;
+          }
+          setDirtyLanguages((prev) => {
+            const next = new Set(prev);
+            next.delete(targetLang);
+            return next;
+          });
+          showTransientStatus(`Saved ${targetLang} draft`);
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : "Failed to save draft.");
         }
-        setDirtyLanguages((prev) => {
-          const next = new Set(prev);
-          next.delete(targetLang);
-          return next;
-        });
-        setStatusMessage(`Saved ${targetLang} draft`);
-        setTimeout(() => setStatusMessage(null), 2000);
       });
     },
-    [questionId]
+    [questionId, showTransientStatus]
   );
 
   function handleCodeChange(nextValue: string) {
-    setBuffers((prev) => ({ ...prev, [language]: nextValue }));
+    const activeLang = language;
+    setBuffers((prev) => ({ ...prev, [activeLang]: nextValue }));
     setDirtyLanguages((prev) => {
       const next = new Set(prev);
-      next.add(language);
+      next.add(activeLang);
       return next;
     });
     setErrorMessage(null);
 
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    const existingTimer = autoSaveTimersRef.current[activeLang];
+    if (existingTimer) clearTimeout(existingTimer);
     if (draftSchemaReady) {
-      const activeLang = language;
-      autoSaveTimerRef.current = setTimeout(() => {
+      autoSaveTimersRef.current[activeLang] = setTimeout(() => {
+        delete autoSaveTimersRef.current[activeLang];
         persistDraft(activeLang, nextValue);
       }, 1500);
     }
   }
 
   useEffect(() => {
+    const timers = autoSaveTimersRef.current;
     return () => {
-      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      for (const timer of Object.values(timers)) {
+        if (timer) clearTimeout(timer);
+      }
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     };
   }, []);
 
@@ -221,150 +275,238 @@ export function CodeWorkspace({
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-        persistDraft(language, buffers[language]);
+        const activeLang = languageRef.current;
+        const timer = autoSaveTimersRef.current[activeLang];
+        if (timer) {
+          clearTimeout(timer);
+          delete autoSaveTimersRef.current[activeLang];
+        }
+        persistDraft(activeLang, buffersRef.current[activeLang]);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [buffers, language, persistDraft]);
+  }, [persistDraft]);
 
   function handleResetStarter() {
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
-    const starter = starterTemplates[language] ?? DEFAULT_GENERIC_STARTER_CODE[language];
+    if (executingLockRef.current) return;
+    const activeLang = language;
+    const timer = autoSaveTimersRef.current[activeLang];
+    if (timer) {
+      clearTimeout(timer);
+      delete autoSaveTimersRef.current[activeLang];
+    }
+    const starter = starterTemplates[activeLang] ?? DEFAULT_GENERIC_STARTER_CODE[activeLang];
     setErrorMessage(null);
-    setBuffers((prev) => ({ ...prev, [language]: starter }));
+    setBuffers((prev) => ({ ...prev, [activeLang]: starter }));
     setDirtyLanguages((prev) => {
       const next = new Set(prev);
-      next.delete(language);
+      next.delete(activeLang);
       return next;
     });
 
     if (draftSchemaReady) {
       startResetting(async () => {
-        const res = await resetDsaDraftAction({ questionId, language });
-        if (!res.success) {
-          setErrorMessage(res.error);
-          return;
+        try {
+          const res = await resetDsaDraftAction({ questionId, language: activeLang });
+          if (!res.success) {
+            setErrorMessage(res.error);
+            return;
+          }
+          showTransientStatus(`Reset ${activeLang} to starter template`);
+        } catch (err) {
+          setErrorMessage(err instanceof Error ? err.message : "Failed to reset draft.");
         }
-        setStatusMessage(`Reset ${language} to starter template`);
-        setTimeout(() => setStatusMessage(null), 2000);
       });
     } else {
-      setStatusMessage(`Reset ${language} buffer`);
-      setTimeout(() => setStatusMessage(null), 2000);
+      showTransientStatus(`Reset ${activeLang} buffer`);
     }
   }
 
   function handleExecute(mode: "run" | "submit", useCustomInput = false) {
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    if (executingLockRef.current) return;
+    executingLockRef.current = true;
+
+    const activeLang = language;
+    const codeSnapshot = buffers[activeLang];
+    const timer = autoSaveTimersRef.current[activeLang];
+    if (timer) {
+      clearTimeout(timer);
+      delete autoSaveTimersRef.current[activeLang];
+    }
+
+    const activeMode: "samples" | "custom" | "submit" = useCustomInput
+      ? "custom"
+      : mode === "submit"
+        ? "submit"
+        : "samples";
+
     setErrorMessage(null);
+    setExecutingMode(activeMode);
+    setConsoleTab("output");
 
     startExecuting(async () => {
-      if (draftSchemaReady) {
-        await saveDsaDraftAction({ questionId, language, code: currentCode });
-      }
-      const res = await executeDsaCodeAction({
-        questionId,
-        language,
-        code: currentCode,
-        mode,
-        customInput: useCustomInput ? customStdin : undefined,
-        hintUsed,
-      });
+      try {
+        const shouldSaveDraft = draftSchemaReady && dirtyLanguagesRef.current.has(activeLang);
+        const execPromise = executeDsaCodeAction({
+          questionId,
+          language: activeLang,
+          code: codeSnapshot,
+          mode,
+          customInput: useCustomInput ? customStdin : undefined,
+          hintUsed,
+        });
 
-      if (!res.success) {
-        setErrorMessage(res.error);
+        const [res, draftRes] = await Promise.all([
+          execPromise,
+          shouldSaveDraft
+            ? saveDsaDraftAction({
+                questionId,
+                language: activeLang,
+                code: codeSnapshot,
+              }).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
+        if (draftRes?.success) {
+          setDirtyLanguages((prev) => {
+            const next = new Set(prev);
+            next.delete(activeLang);
+            return next;
+          });
+        }
+
+        if (!res.success) {
+          setErrorMessage(res.error);
+          setConsoleTab("output");
+          return;
+        }
+
+        setLastResult(res.data);
         setConsoleTab("output");
-        return;
-      }
 
-      setLastResult(res.data);
-      setConsoleTab("output");
+        if (!useCustomInput) {
+          const syntheticRow: DsaSubmissionRow = {
+            id: res.data.submissionId ?? `local-${Date.now()}`,
+            user_id: "",
+            question_id: questionId,
+            attempt_id: null,
+            language: activeLang,
+            source_code: codeSnapshot,
+            submission_type: mode,
+            verdict: res.data.verdict,
+            passed_count: res.data.passedCount,
+            total_count: res.data.totalCount,
+            runtime_ms: res.data.runtimeMs,
+            memory_kb: null,
+            stderr_excerpt: res.data.stderrExcerpt,
+            failed_case_index: res.data.failedCaseIndex,
+            created_at: new Date().toISOString(),
+          };
+          setSubmissions((prev) => [syntheticRow, ...prev.slice(0, 19)]);
+        }
 
-      if (!useCustomInput) {
-        const syntheticRow: DsaSubmissionRow = {
-          id: res.data.submissionId ?? `local-${Date.now()}`,
-          user_id: "",
-          question_id: questionId,
-          attempt_id: null,
-          language,
-          source_code: currentCode,
-          submission_type: mode,
-          verdict: res.data.verdict,
-          passed_count: res.data.passedCount,
-          total_count: res.data.totalCount,
-          runtime_ms: res.data.runtimeMs,
-          memory_kb: null,
-          stderr_excerpt: res.data.stderrExcerpt,
-          failed_case_index: res.data.failedCaseIndex,
-          created_at: new Date().toISOString(),
-        };
-        setSubmissions((prev) => [syntheticRow, ...prev.slice(0, 19)]);
-      }
-
-      if (mode === "submit") {
-        router.refresh();
+        if (mode === "submit") {
+          router.refresh();
+        }
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Code execution failed unexpectedly. Check runner connection and retry."
+        );
+        setConsoleTab("output");
+      } finally {
+        executingLockRef.current = false;
+        setExecutingMode(null);
       }
     });
   }
 
   function handleRequestAiHint() {
+    if (coachingLockRef.current) return;
+    coachingLockRef.current = true;
     setErrorMessage(null);
+    setCoachingKind("hint");
     startCoaching(async () => {
-      const diag = lastResult
-        ? `${lastResult.verdict}: ${lastResult.passedCount}/${lastResult.totalCount} (${lastResult.stderrExcerpt ?? ""})`
-        : undefined;
-      const res = await requestDsaAiHintAction({
-        questionId,
-        language,
-        code: currentCode,
-        diagnostic: diag,
-      });
-      if (!res.success) {
-        setErrorMessage(res.error);
-        return;
+      try {
+        const diag = lastResult
+          ? `${lastResult.verdict}: ${lastResult.passedCount}/${lastResult.totalCount} (${lastResult.stderrExcerpt ?? ""})`
+          : undefined;
+        const res = await requestDsaAiHintAction({
+          questionId,
+          language,
+          code: currentCode,
+          diagnostic: diag,
+        });
+        if (!res.success) {
+          setErrorMessage(res.error);
+          return;
+        }
+        setHintUsed(true);
+        setAiHint(res.data);
+        setConsoleTab("coach");
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to generate AI hint.");
+      } finally {
+        coachingLockRef.current = false;
+        setCoachingKind(null);
       }
-      setHintUsed(true);
-      setAiHint(res.data);
-      setConsoleTab("coach");
     });
   }
 
   function handleRequestAiReview() {
+    if (coachingLockRef.current) return;
+    coachingLockRef.current = true;
     setErrorMessage(null);
+    setCoachingKind("review");
     startCoaching(async () => {
-      const diag = lastResult
-        ? `${lastResult.verdict}: ${lastResult.passedCount}/${lastResult.totalCount} (${lastResult.stderrExcerpt ?? ""})`
-        : undefined;
-      const res = await requestDsaCodeReviewAction({
-        questionId,
-        language,
-        code: currentCode,
-        diagnostic: diag,
-      });
-      if (!res.success) {
-        setErrorMessage(res.error);
-        return;
+      try {
+        const diag = lastResult
+          ? `${lastResult.verdict}: ${lastResult.passedCount}/${lastResult.totalCount} (${lastResult.stderrExcerpt ?? ""})`
+          : undefined;
+        const res = await requestDsaCodeReviewAction({
+          questionId,
+          language,
+          code: currentCode,
+          diagnostic: diag,
+        });
+        if (!res.success) {
+          setErrorMessage(res.error);
+          return;
+        }
+        setAiReview(res.data);
+        setConsoleTab("coach");
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to run AI code review.");
+      } finally {
+        coachingLockRef.current = false;
+        setCoachingKind(null);
       }
-      setAiReview(res.data);
-      setConsoleTab("coach");
     });
   }
 
   function handleStartVoiceDefense() {
+    if (voiceLockRef.current) return;
+    voiceLockRef.current = true;
     setErrorMessage(null);
     startVoiceDefense(async () => {
-      const res = await startDsaVoiceDefenseAction({
-        questionId,
-        language,
-        code: currentCode,
-      });
-      if (!res.success) {
-        setErrorMessage(res.error);
-        return;
+      try {
+        const res = await startDsaVoiceDefenseAction({
+          questionId,
+          language,
+          code: currentCode,
+        });
+        if (!res.success) {
+          setErrorMessage(res.error);
+          return;
+        }
+        router.push(`/interview/${res.data.sessionId}`);
+      } catch (err) {
+        setErrorMessage(err instanceof Error ? err.message : "Failed to start voice session.");
+      } finally {
+        voiceLockRef.current = false;
       }
-      router.push(`/interview/${res.data.sessionId}`);
     });
   }
 
@@ -385,8 +527,9 @@ export function CodeWorkspace({
             <select
               id="dsa-lang-select"
               value={language}
+              disabled={isExecuting || executingMode !== null}
               onChange={(e) => setLanguage(e.target.value as SupportedCodeLanguage)}
-              className="rounded-md border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs font-mono text-neutral-100 focus:border-blue-600 focus:outline-none"
+              className="rounded-md border border-neutral-700 bg-neutral-800 px-2.5 py-1 text-xs font-mono text-neutral-100 focus:border-blue-600 focus:outline-none disabled:opacity-50"
             >
               {SUPPORTED_CODE_LANGUAGES.map((lang) => (
                 <option key={lang} value={lang}>
@@ -424,32 +567,40 @@ export function CodeWorkspace({
             <button
               type="button"
               onClick={() => {
-                if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+                const timer = autoSaveTimersRef.current[language];
+                if (timer) {
+                  clearTimeout(timer);
+                  delete autoSaveTimersRef.current[language];
+                }
                 persistDraft(language, currentCode);
               }}
-              disabled={isSaving}
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1 text-xs text-neutral-200 transition-colors disabled:opacity-50"
+              disabled={isSaving || isExecuting || executingMode !== null}
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-2.5 py-1 text-xs text-neutral-200 transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isSaving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
+                <ButtonLoader label="Saving..." spinnerClassName="text-blue-400" size="xs" />
               ) : (
-                <Save className="h-3.5 w-3.5 text-blue-400" />
+                <>
+                  <Save className="h-3.5 w-3.5 text-blue-400" />
+                  <span>Save Draft</span>
+                </>
               )}
-              Save Draft
             </button>
 
             <button
               type="button"
               onClick={handleResetStarter}
-              disabled={isResetting}
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-2.5 py-1 text-xs text-neutral-400 hover:text-neutral-200 transition-colors disabled:opacity-50"
+              disabled={isResetting || isExecuting || executingMode !== null}
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-2.5 py-1 text-xs text-neutral-400 hover:text-neutral-200 transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isResetting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <ButtonLoader label="Resetting..." size="xs" />
               ) : (
-                <RotateCcw className="h-3.5 w-3.5" />
+                <>
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset</span>
+                </>
               )}
-              Reset
             </button>
           </div>
         </div>
@@ -494,83 +645,103 @@ export function CodeWorkspace({
             <button
               type="button"
               onClick={handleRequestAiHint}
-              disabled={isCoaching || !aiConfigured}
+              disabled={isCoaching || isExecuting || executingMode !== null || !aiConfigured}
               title={aiConfigured ? "Get a non-spoiler AI nudge" : "Configure GEMINI_API_KEY to enable AI hints"}
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-2.5 py-1.5 text-xs text-amber-300 transition-colors disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-2.5 py-1.5 text-xs text-amber-300 transition-colors disabled:opacity-45 cursor-pointer"
             >
-              {isCoaching ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {isCoaching && coachingKind === "hint" ? (
+                <ButtonLoader label="Thinking..." size="xs" />
               ) : (
-                <Lightbulb className="h-3.5 w-3.5" />
+                <>
+                  <Lightbulb className="h-3.5 w-3.5" />
+                  <span>AI Hint</span>
+                </>
               )}
-              AI Hint
             </button>
 
             <button
               type="button"
               onClick={handleRequestAiReview}
-              disabled={isCoaching || !aiConfigured}
+              disabled={isCoaching || isExecuting || executingMode !== null || !aiConfigured}
               title={aiConfigured ? "Request AI code & complexity review" : "Configure GEMINI_API_KEY to enable AI review"}
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-2.5 py-1.5 text-xs text-purple-300 transition-colors disabled:opacity-45"
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-2.5 py-1.5 text-xs text-purple-300 transition-colors disabled:opacity-45 cursor-pointer"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              AI Review
+              {isCoaching && coachingKind === "review" ? (
+                <ButtonLoader label="Analyzing..." size="xs" />
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>AI Review</span>
+                </>
+              )}
             </button>
 
             <button
               type="button"
               onClick={handleStartVoiceDefense}
-              disabled={isStartingVoice}
+              disabled={isStartingVoice || isExecuting || executingMode !== null}
               title="Open CareerOS Voice Interview Studio to defend your solution and Big-O aloud"
-              className="inline-flex items-center gap-1 rounded-md border border-blue-700/60 bg-blue-950/30 hover:bg-blue-950/50 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-blue-700/60 bg-blue-950/30 hover:bg-blue-950/50 px-2.5 py-1.5 text-xs font-medium text-blue-300 transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isStartingVoice ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <ButtonLoader label="Opening Studio..." size="xs" />
               ) : (
-                <Mic className="h-3.5 w-3.5" />
+                <>
+                  <Mic className="h-3.5 w-3.5" />
+                  <span>Defend Aloud</span>
+                </>
               )}
-              Defend Aloud
             </button>
 
             {spec && (
               <button
                 type="button"
                 onClick={() => handleExecute("run", false)}
-                disabled={isExecuting || !runnerConfigured}
-                className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-100 transition-colors disabled:opacity-50"
+                disabled={isExecuting || executingMode !== null || !runnerConfigured}
+                className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-800 hover:bg-neutral-700 px-3 py-1.5 text-xs font-medium text-neutral-100 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                {isExecuting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-400" />
+                {executingMode === "samples" ? (
+                  <ButtonLoader label="Running..." spinnerClassName="text-blue-400" size="xs" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 text-blue-400" />
+                  <>
+                    <Play className="h-3.5 w-3.5 text-blue-400" />
+                    <span>Run Samples</span>
+                  </>
                 )}
-                Run Samples
               </button>
             )}
 
             <button
               type="button"
               onClick={() => handleExecute("run", true)}
-              disabled={isExecuting || !runnerConfigured}
-              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-200 transition-colors disabled:opacity-50"
+              disabled={isExecuting || executingMode !== null || !runnerConfigured}
+              className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 hover:bg-neutral-800 px-3 py-1.5 text-xs font-medium text-neutral-200 transition-colors disabled:opacity-50 cursor-pointer"
             >
-              <Play className="h-3.5 w-3.5 text-cyan-400" />
-              Run Custom
+              {executingMode === "custom" ? (
+                <ButtonLoader label="Running..." spinnerClassName="text-cyan-400" size="xs" />
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 text-cyan-400" />
+                  <span>Run Custom</span>
+                </>
+              )}
             </button>
 
             {spec && (
               <button
                 type="button"
                 onClick={() => handleExecute("submit", false)}
-                disabled={isExecuting || !runnerConfigured}
-                className="inline-flex items-center gap-1.5 rounded-md bg-green-600 hover:bg-green-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-50"
+                disabled={isExecuting || executingMode !== null || !runnerConfigured}
+                className="inline-flex items-center gap-1.5 rounded-md bg-green-600 hover:bg-green-700 px-3.5 py-1.5 text-xs font-medium text-white transition-colors disabled:opacity-50 cursor-pointer"
               >
-                {isExecuting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {executingMode === "submit" ? (
+                  <ButtonLoader label="Submitting..." size="xs" />
                 ) : (
-                  <Send className="h-3.5 w-3.5" />
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Submit</span>
+                  </>
                 )}
-                Submit
               </button>
             )}
           </div>
@@ -691,7 +862,9 @@ export function CodeWorkspace({
           )}
 
           {consoleTab === "output" && (
-            lastResult ? (
+            executingMode ? (
+              <CodeExecutionLoader mode={executingMode} language={language} />
+            ) : lastResult ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-neutral-800">
                   <div className="flex items-center gap-2">

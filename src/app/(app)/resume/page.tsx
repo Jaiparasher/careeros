@@ -6,6 +6,7 @@ import {
   ResumeService,
   getResumeApplicationOptions,
 } from "@/features/resumes/service";
+import { ResumeJdAnalysisService } from "@/features/resumes/ai-analysis-service";
 import { ResumeViewContainer } from "./components/resume-view-container";
 
 export const metadata = {
@@ -22,12 +23,14 @@ export default async function ResumePage() {
   }
 
   const resumeService = new ResumeService(supabase);
+  const analysisService = new ResumeJdAnalysisService(supabase);
 
-  // Fetch resumes, saved job descriptions, and user job applications in parallel
-  const [resumes, jobDescriptions, applicationsResult] = await Promise.all([
+  // Fetch resumes, saved job descriptions, applications, and recent AI analyses in parallel
+  const [resumes, jobDescriptions, applicationsResult, initialAnalyses] = await Promise.all([
     resumeService.getResumes(user.id),
     resumeService.getJobDescriptions(user.id),
     getResumeApplicationOptions(supabase, user.id),
+    analysisService.listAnalyses(user.id).catch(() => []),
   ]);
 
   const { applications: applicationOptions, error: applicationsError } =
@@ -81,6 +84,7 @@ export default async function ResumePage() {
         resumes={resumes}
         jobDescriptions={jobDescriptions}
         applications={applicationOptions}
+        initialAnalyses={initialAnalyses}
       />
     </div>
   );

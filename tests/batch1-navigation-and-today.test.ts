@@ -654,14 +654,16 @@ describe("Batch 1: Navigation Simplification, Today Dashboard & Performance Fixe
         usePathname: () => currentPath,
       }));
       vi.doMock("next/link", () => ({
-        default: ({
-          href,
-          children,
-          ...rest
-        }: {
+        default: (props: {
           href: string;
           children: React.ReactNode;
-        }) => React.createElement("a", { href, ...rest }, children),
+          prefetch?: boolean;
+          className?: string;
+        }) => {
+          const anchorProps = { ...props };
+          delete anchorProps.prefetch;
+          return React.createElement("a", anchorProps, props.children);
+        },
       }));
 
       const { Sidebar } = await import("@/components/layout/sidebar");
@@ -702,14 +704,16 @@ describe("Batch 1: Navigation Simplification, Today Dashboard & Performance Fixe
         }),
       }));
       vi.doMock("next/link", () => ({
-        default: ({
-          href,
-          children,
-          ...rest
-        }: {
+        default: (props: {
           href: string;
           children: React.ReactNode;
-        }) => React.createElement("a", { href, ...rest }, children),
+          prefetch?: boolean;
+          className?: string;
+        }) => {
+          const anchorProps = { ...props };
+          delete anchorProps.prefetch;
+          return React.createElement("a", anchorProps, props.children);
+        },
       }));
 
       const makeTableChain = (table: string) => {

@@ -1,39 +1,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { SupportedCodeLanguage } from './specs-types'
+import { DEFAULT_GENERIC_STARTER_CODE, type SupportedCodeLanguage } from './specs-types'
+
+export { DEFAULT_GENERIC_STARTER_CODE }
 
 export interface QuestionCodeDraftsResult {
   drafts: Partial<Record<SupportedCodeLanguage, string>>
   lastUpdatedLanguage: SupportedCodeLanguage | null
   schemaReady: boolean
-}
-
-export const DEFAULT_GENERIC_STARTER_CODE: Record<SupportedCodeLanguage, string> = {
-  Java: `import java.util.*;
-
-class Solution {
-    public static void main(String[] args) {
-        // Implement and trace your Java solution here
-    }
-}`,
-  'C++': `#include <iostream>
-#include <vector>
-using namespace std;
-
-int main() {
-    // Implement and trace your C++ solution here
-    return 0;
-}`,
-  Python: `def solve():
-    # Implement and trace your Python solution here
-    pass
-
-if __name__ == "__main__":
-    solve()`,
-  JavaScript: `function solve() {
-  // Implement and trace your JavaScript solution here
-}
-
-solve();`,
 }
 
 export function isMissingTableError(err: { code?: string; message?: string } | null | undefined): boolean {

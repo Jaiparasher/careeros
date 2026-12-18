@@ -594,31 +594,41 @@ export class OptimizerAssetService {
   ): Promise<ResumeOptimizationAssetRow[]> {
     if (!resources || resources.length === 0) return [];
 
-    const uploadedRows: ResumeOptimizationAssetRow[] = [];
-    try {
-      for (const res of resources) {
+    const results = await Promise.allSettled(
+      resources.map((res) => {
         const buf = Buffer.from(res.contentBase64, "base64");
-        const row = await this.uploadAsset(userId, {
+        return this.uploadAsset(userId, {
           optimizationId,
           buffer: buf,
           originalFilename: path.posix.basename(res.path) || res.path,
           declaredMimeType: res.mimeType,
           referencePath: res.path,
         });
-        uploadedRows.push(row);
+      })
+    );
+
+    const uploadedRows: ResumeOptimizationAssetRow[] = [];
+    let firstError: unknown = null;
+
+    for (const r of results) {
+      if (r.status === "fulfilled") {
+        uploadedRows.push(r.value);
+      } else if (!firstError) {
+        firstError = r.reason;
       }
-      return uploadedRows;
-    } catch (err) {
-      // Best-effort cleanup of earlier uploaded assets from this atomic batch
-      for (const uploaded of uploadedRows) {
-        try {
-          await this.deleteAsset(userId, optimizationId, uploaded.id);
-        } catch {
-          // Queue already captures storage cleanup on partial failure
-        }
-      }
-      throw err;
     }
+
+    if (firstError) {
+      // Best-effort cleanup of succeeded uploads from this atomic batch
+      await Promise.allSettled(
+        uploadedRows.map((uploaded) =>
+          this.deleteAsset(userId, optimizationId, uploaded.id)
+        )
+      );
+      throw firstError;
+    }
+
+    return uploadedRows;
   }
 
   /**
@@ -694,32 +704,44 @@ export class OptimizerAssetService {
           error: `Ownership check failed for asset '${row.sanitized_reference}'.`,
         };
       }
+    }
 
-      if (row.status === "missing_storage") {
+    // Download storage objects concurrently while validating integrity in deterministic order
+    const downloads = await Promise.all(
+      persistedRows.map(async (row) => {
+        if (row.status === "missing_storage") {
+          return { row, missing: true as const, buf: null };
+        }
+        const { data: downloaded, error: dlErr } = await this.supabase.storage
+          .from(row.storage_bucket || OPTIMIZER_ASSETS_BUCKET)
+          .download(row.storage_path);
+        if (dlErr || !downloaded) {
+          return { row, missing: true as const, buf: null };
+        }
+        const buf = await readStorageBlobAsBuffer(downloaded);
+        if (buf.length === 0) {
+          return { row, missing: true as const, buf: null };
+        }
+        return { row, missing: false as const, buf };
+      })
+    );
+
+    const missingMarkPromises: Promise<void>[] = [];
+    for (const item of downloads) {
+      const { row } = item;
+      if (item.missing || !item.buf) {
+        if (row.status !== "missing_storage") {
+          missingMarkPromises.push(this.markAssetStatus(userId, row.id, "missing_storage"));
+        }
         missingStorageRefs.push(row.sanitized_reference);
         continue;
       }
 
-      const { data: downloaded, error: dlErr } = await this.supabase.storage
-        .from(row.storage_bucket || OPTIMIZER_ASSETS_BUCKET)
-        .download(row.storage_path);
-
-      if (dlErr || !downloaded) {
-        await this.markAssetStatus(userId, row.id, "missing_storage");
-        missingStorageRefs.push(row.sanitized_reference);
-        continue;
-      }
-
-      const buf = await readStorageBlobAsBuffer(downloaded);
-      if (buf.length === 0) {
-        await this.markAssetStatus(userId, row.id, "missing_storage");
-        missingStorageRefs.push(row.sanitized_reference);
-        continue;
-      }
-
+      const buf = item.buf;
       // Re-verify signature, checksum, and limits before passing to worker adapter
       const check = validateAssetBinaryAndMime(buf, row.mime_type, row.sanitized_reference);
       if (!check.valid || !check.mimeType) {
+        if (missingMarkPromises.length > 0) await Promise.allSettled(missingMarkPromises);
         return {
           success: false,
           resources: [],
@@ -730,6 +752,7 @@ export class OptimizerAssetService {
       if (row.sha256_checksum) {
         const actualSha256 = crypto.createHash("sha256").update(buf).digest("hex");
         if (actualSha256 !== row.sha256_checksum) {
+          if (missingMarkPromises.length > 0) await Promise.allSettled(missingMarkPromises);
           return {
             success: false,
             resources: [],
@@ -740,6 +763,7 @@ export class OptimizerAssetService {
 
       totalBytes += buf.length;
       if (resolved.length >= MAX_RESOURCE_COUNT || totalBytes > MAX_TOTAL_ASSETS_SIZE) {
+        if (missingMarkPromises.length > 0) await Promise.allSettled(missingMarkPromises);
         return {
           success: false,
           resources: [],
@@ -753,6 +777,10 @@ export class OptimizerAssetService {
         contentBase64: buf.toString("base64"),
         mimeType: check.mimeType,
       });
+    }
+
+    if (missingMarkPromises.length > 0) {
+      await Promise.allSettled(missingMarkPromises);
     }
 
     if (missingStorageRefs.length > 0) {

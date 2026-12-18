@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import {
   createProjectSchema,
   updateProjectSchema,
@@ -47,10 +48,7 @@ export async function createProjectAction(
   try {
     const validated = createProjectSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -74,10 +72,7 @@ export async function updateProjectAction(
   try {
     const validated = updateProjectSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -98,10 +93,7 @@ export async function updateProjectAction(
 export async function deleteProjectAction(projectId: string): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -121,10 +113,7 @@ export async function deleteProjectAction(projectId: string): Promise<ActionResu
 export async function seedLovableProjectAction(): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -150,10 +139,7 @@ export async function createFeatureAction(
   try {
     const validated = createFeatureSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -178,10 +164,7 @@ export async function updateFeatureAction(
   try {
     const validated = updateFeatureSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -203,10 +186,7 @@ export async function deleteFeatureAction(
 ): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -231,10 +211,7 @@ export async function createBugAction(
   try {
     const validated = createBugSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -258,10 +235,7 @@ export async function updateBugAction(
   try {
     const validated = updateBugSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -283,10 +257,7 @@ export async function deleteBugAction(
 ): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -311,10 +282,7 @@ export async function updateArchitectureAction(
   try {
     const validated = architectureDetailsSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -337,10 +305,7 @@ export async function updateInterviewPrepAction(
   try {
     const validated = interviewPrepSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };

@@ -34,7 +34,7 @@ export function deriveModuleCategory(module: {
 }
 
 export class StudyRecommendationService {
-  constructor(private supabase: SupabaseClient) {}
+  constructor(private supabase: SupabaseClient) { }
 
   /**
    * Deterministically collects eligible learning and revision candidates,
@@ -52,12 +52,56 @@ export class StudyRecommendationService {
 
     const todayStr = options?.targetDate || new Date().toISOString().slice(0, 10);
 
-    // 2. Fetch user capacity and active plan
-    const { dailyAvailableMinutes, targetRoles } = await getUserStudyCapacity(this.supabase, userId);
-    const activePlan = await getActivePlan(this.supabase, userId);
+    // 2. Fetch study capacity, active plan, due revisions, learning topics/modules, and bank fallback concurrently
+    const [
+      capacityRes,
+      activePlan,
+      dueRevisionsRes,
+      topicsRes,
+      modulesRes,
+      qBankRes,
+    ] = await Promise.all([
+      getUserStudyCapacity(this.supabase, userId),
+      getActivePlan(this.supabase, userId),
+      getDueRevisions(this.supabase, userId, todayStr).then(
+        (rows) => ({ data: rows, error: null as string | null }),
+        (err: unknown) => ({
+          data: [] as Awaited<ReturnType<typeof getDueRevisions>>,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      ),
+      getUserTopics(this.supabase, userId).then(
+        (rows) => ({ data: rows, error: null as string | null }),
+        (err: unknown) => ({
+          data: [] as Awaited<ReturnType<typeof getUserTopics>>,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      ),
+      getUserModules(this.supabase, userId).then(
+        (rows) => ({ data: rows, error: null as string | null }),
+        (err: unknown) => ({
+          data: [] as Awaited<ReturnType<typeof getUserModules>>,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      ),
+      this.supabase
+        .from("interview_question_bank")
+        .select("id, question_title, skill_name, topic, difficulty")
+        .eq("user_id", userId)
+        .eq("is_active", true)
+        .limit(8),
+    ]);
 
-    // 3. Fetch today's agenda to calculate current planned minutes and prevent duplicates
-    const agenda = await getDayAgenda(this.supabase, userId, todayStr, activePlan?.id);
+    const { dailyAvailableMinutes, targetRoles } = capacityRes;
+
+    // 3. Fetch today's agenda using resolved capacity & activePlan (avoids duplicate profile/plan queries)
+    const agenda = await getDayAgenda(
+      this.supabase,
+      userId,
+      todayStr,
+      activePlan?.id,
+      dailyAvailableMinutes
+    );
     const currentPlannedMinutes = agenda.totalPlannedMinutes || 0;
     const remainingCapacityMinutes = Math.max(0, dailyAvailableMinutes - currentPlannedMinutes);
 
@@ -93,9 +137,10 @@ export class StudyRecommendationService {
     };
 
     // 4. Source A: Due and Overdue DSA Revisions
-    try {
-      const dueRevisions = await getDueRevisions(this.supabase, userId, todayStr);
-      for (const rev of dueRevisions) {
+    if (dueRevisionsRes.error) {
+      sourceErrors.push(`Due DSA revisions: ${dueRevisionsRes.error}`);
+    } else {
+      for (const rev of dueRevisionsRes.data) {
         if (scheduledQuestionIds.has(rev.question_id)) continue;
 
         const candidateTitle = `Revise DSA: ${rev.question.title}`;
@@ -121,16 +166,13 @@ export class StudyRecommendationService {
           metadata: { revisionScheduleId: rev.id, overdueDays },
         });
       }
-    } catch (err: unknown) {
-      sourceErrors.push(
-        `Due DSA revisions: ${err instanceof Error ? err.message : String(err)}`
-      );
     }
 
     // 5. Source B: Learning Roadmap Weak or Unassessed Topics
-    try {
-      const topics = await getUserTopics(this.supabase, userId);
-      const weakTopics = topics.filter(
+    if (topicsRes.error) {
+      sourceErrors.push(`Learning topics: ${topicsRes.error}`);
+    } else {
+      const weakTopics = topicsRes.data.filter(
         (t) =>
           (t.assessment_status === "needs_work" ||
             t.assessment_status === "not_assessed" ||
@@ -160,16 +202,13 @@ export class StudyRecommendationService {
           entityId: t.id,
         });
       }
-    } catch (err: unknown) {
-      sourceErrors.push(
-        `Learning topics: ${err instanceof Error ? err.message : String(err)}`
-      );
     }
 
     // 6. Source C: Incomplete Learning Modules
-    try {
-      const modules = await getUserModules(this.supabase, userId);
-      const incomplete = modules.filter((m) => m.completion_percent < 100);
+    if (modulesRes.error) {
+      sourceErrors.push(`Learning modules: ${modulesRes.error}`);
+    } else {
+      const incomplete = modulesRes.data.filter((m) => m.completion_percent < 100);
 
       for (const m of incomplete) {
         const remainingPct = 100 - m.completion_percent;
@@ -188,45 +227,28 @@ export class StudyRecommendationService {
           entityId: m.id,
         });
       }
-    } catch (err: unknown) {
-      sourceErrors.push(
-        `Learning modules: ${err instanceof Error ? err.message : String(err)}`
-      );
     }
 
     // 7. Source D: Core Interview Question Bank Concept (if candidate pool has room)
     if (candidates.length < 5) {
-      try {
-        const { data: qRows, error: qError } = await this.supabase
-          .from("interview_question_bank")
-          .select("id, question_title, skill_name, topic, difficulty")
-          .eq("user_id", userId)
-          .eq("is_active", true)
-          .limit(8);
-
-        if (qError) {
-          sourceErrors.push(`Interview question bank: ${qError.message}`);
-        } else {
-          (qRows || []).forEach((q) => {
-            if (!scheduledInterviewIds.has(q.id)) {
-              addCandidateIfUnique({
-                id: `iq_${q.id}`,
-                type: "interview_question",
-                title: `Interview Defense: ${q.question_title}`,
-                topicOrSkill: q.skill_name,
-                estimatedMinutes: 20,
-                urgencyScore: 35,
-                category: "interview_question",
-                context: `Technical question in ${q.skill_name} (${q.topic}), difficulty: ${q.difficulty}.`,
-                entityId: q.id,
-              });
-            }
-          });
-        }
-      } catch (err: unknown) {
-        sourceErrors.push(
-          `Interview question bank: ${err instanceof Error ? err.message : String(err)}`
-        );
+      if (qBankRes.error) {
+        sourceErrors.push(`Interview question bank: ${qBankRes.error.message}`);
+      } else {
+        (qBankRes.data || []).forEach((q) => {
+          if (!scheduledInterviewIds.has(q.id)) {
+            addCandidateIfUnique({
+              id: `iq_${q.id}`,
+              type: "interview_question",
+              title: `Interview Defense: ${q.question_title}`,
+              topicOrSkill: q.skill_name,
+              estimatedMinutes: 20,
+              urgencyScore: 35,
+              category: "interview_question",
+              context: `Technical question in ${q.skill_name} (${q.topic}), difficulty: ${q.difficulty}.`,
+              entityId: q.id,
+            });
+          }
+        });
       }
     }
 

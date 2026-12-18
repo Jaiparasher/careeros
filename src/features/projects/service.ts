@@ -74,6 +74,7 @@ export interface ProjectStats {
   planned: number;
   totalFeatures: number;
   activeBugs: number;
+  countsByProjectId?: Record<string, { features: number; bugs: number }>;
 }
 
 // ─── PROJECT CRUD ─────────────────────────────────────────────────────────────
@@ -532,29 +533,53 @@ export async function getProjectsSummaryStats(
   supabase: SupabaseClient,
   userId: string
 ): Promise<ProjectStats> {
-  const fetchActiveBugsCount = async () => {
+  const fetchActiveBugs = async (): Promise<{
+    count: number;
+    rows: Array<{ project_id?: string | null }>;
+  }> => {
     try {
-      const { count } = await supabase
+      const res = await supabase
         .from("project_bugs")
-        .select("id", { count: "exact", head: true })
+        .select("project_id", { count: "exact" })
         .eq("user_id", userId)
         .in("status", ["open", "investigating"]);
-      return count || 0;
+      const rows = (res.data || []) as Array<{ project_id?: string | null }>;
+      const count = typeof res.count === "number" ? res.count : rows.length;
+      return { count, rows };
     } catch {
       // fallback if table not yet migrated
-      return 0;
+      return { count: 0, rows: [] };
     }
   };
 
-  const [{ data: projects }, { data: features }, activeBugsCount] =
+  const [{ data: projects }, { data: features }, bugSummary] =
     await Promise.all([
       supabase.from("projects").select("status").eq("user_id", userId),
-      supabase.from("project_features").select("status").eq("user_id", userId),
-      fetchActiveBugsCount(),
+      supabase.from("project_features").select("project_id, status").eq("user_id", userId),
+      fetchActiveBugs(),
     ]);
 
   const pRows = projects || [];
-  const fRows = features || [];
+  const fRows = (features || []) as Array<{ project_id?: string | null; status?: string }>;
+  const countsByProjectId: Record<string, { features: number; bugs: number }> = {};
+
+  for (const f of fRows) {
+    if (typeof f.project_id === "string" && f.project_id) {
+      if (!countsByProjectId[f.project_id]) {
+        countsByProjectId[f.project_id] = { features: 0, bugs: 0 };
+      }
+      countsByProjectId[f.project_id].features += 1;
+    }
+  }
+
+  for (const b of bugSummary.rows) {
+    if (typeof b.project_id === "string" && b.project_id) {
+      if (!countsByProjectId[b.project_id]) {
+        countsByProjectId[b.project_id] = { features: 0, bugs: 0 };
+      }
+      countsByProjectId[b.project_id].bugs += 1;
+    }
+  }
 
   return {
     total: pRows.length,
@@ -562,6 +587,7 @@ export async function getProjectsSummaryStats(
     completed: pRows.filter((p) => p.status === "completed").length,
     planned: pRows.filter((p) => p.status === "planned").length,
     totalFeatures: fRows.length,
-    activeBugs: activeBugsCount,
+    activeBugs: bugSummary.count,
+    ...(Object.keys(countsByProjectId).length > 0 ? { countsByProjectId } : {}),
   };
 }

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { X, Plus, Loader2 } from "lucide-react";
+import { X, Plus } from "lucide-react";
+import { ButtonLoader } from "@/components/ui/loading";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,12 +25,23 @@ export function AddQuestionModal() {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
+  const lockRef = useRef(false);
 
-  function handleClose() {
+  const handleClose = useCallback(() => {
+    if (isPending || lockRef.current) return;
     setOpen(false);
     setError(null);
     setUrlError(null);
-  }
+  }, [isPending]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") handleClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, handleClose]);
 
   function handleUrlChange(e: React.ChangeEvent<HTMLInputElement>) {
     const val = e.target.value;
@@ -42,6 +54,7 @@ export function AddQuestionModal() {
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (lockRef.current) return;
     setError(null);
     const form = e.currentTarget;
     const formData = new FormData(form);
@@ -52,13 +65,22 @@ export function AddQuestionModal() {
       return;
     }
 
+    lockRef.current = true;
     startTransition(async () => {
-      const result = await addQuestionAction(formData);
-      if (!result.success) {
-        setError(result.error);
-      } else {
-        handleClose();
-        router.refresh();
+      try {
+        const result = await addQuestionAction(formData);
+        if (!result.success) {
+          setError(result.error);
+        } else {
+          setOpen(false);
+          setError(null);
+          setUrlError(null);
+          router.refresh();
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to add question.");
+      } finally {
+        lockRef.current = false;
       }
     });
   }
@@ -83,13 +105,21 @@ export function AddQuestionModal() {
           />
 
           {/* Modal */}
-          <div className="relative z-10 w-full max-w-lg bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-question-modal-title"
+            className="relative z-10 w-full max-w-lg bg-neutral-900 border border-neutral-700 rounded-lg shadow-2xl"
+          >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-4">
-              <h2 className="text-base font-semibold text-neutral-100">Add DSA Question</h2>
+              <h2 id="add-question-modal-title" className="text-base font-semibold text-neutral-100">Add DSA Question</h2>
               <button
+                type="button"
+                disabled={isPending}
                 onClick={handleClose}
-                className="text-neutral-500 hover:text-neutral-200 transition-colors"
+                aria-label="Close modal"
+                className="text-neutral-500 hover:text-neutral-200 transition-colors disabled:opacity-40"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -215,10 +245,7 @@ export function AddQuestionModal() {
                   className="bg-blue-600 hover:bg-blue-700 text-white"
                 >
                   {isPending ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
-                      Adding...
-                    </>
+                    <ButtonLoader label="Adding..." size="sm" />
                   ) : (
                     "Add Question"
                   )}

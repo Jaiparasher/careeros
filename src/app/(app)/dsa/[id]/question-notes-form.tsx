@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Check } from "lucide-react";
+import { Check } from "lucide-react";
+import { ButtonLoader } from "@/components/ui/loading";
 import { updateQuestionNotesAction } from "@/features/dsa/actions";
 
 interface QuestionNotesFormProps {
@@ -19,20 +20,41 @@ export function QuestionNotesForm({
   const [isPending, startTransition] = useTransition();
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const lockRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setNotes(initialNotes ?? "");
+  }, [initialNotes]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (lockRef.current) return;
+    lockRef.current = true;
     setError(null);
     setSaved(false);
 
     startTransition(async () => {
-      const res = await updateQuestionNotesAction(questionId, notes);
-      if (!res.success) {
-        setError(res.error);
-      } else {
-        setSaved(true);
-        router.refresh();
-        setTimeout(() => setSaved(false), 2000);
+      try {
+        const res = await updateQuestionNotesAction(questionId, notes);
+        if (!res.success) {
+          setError(res.error);
+        } else {
+          setSaved(true);
+          router.refresh();
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = setTimeout(() => setSaved(false), 2000);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to save notes.");
+      } finally {
+        lockRef.current = false;
       }
     });
   }
@@ -58,10 +80,9 @@ export function QuestionNotesForm({
         <button
           type="submit"
           disabled={isPending}
-          className="rounded-md bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-sm text-white font-medium transition-colors disabled:opacity-50 inline-flex items-center gap-1.5"
+          className="rounded-md bg-blue-600 hover:bg-blue-700 px-4 py-1.5 text-sm text-white font-medium transition-colors disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
         >
-          {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Save Notes
+          {isPending ? <ButtonLoader label="Saving..." size="sm" /> : "Save Notes"}
         </button>
       </div>
     </form>

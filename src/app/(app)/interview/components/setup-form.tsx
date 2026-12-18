@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTransition } from "react";
+import { useRef, useTransition } from "react";
 import {
   CheckCircle2,
   ChevronDown,
@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLoader } from "@/components/ui/loading";
 import { createMockInterviewAction } from "@/features/interview/mock-actions";
 
 export interface BankQuestionOption {
@@ -168,8 +169,12 @@ export function MockInterviewSetupForm({
     }
   }
 
+  const submitLockRef = useRef(false);
+
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setError(null);
 
     const formData = new FormData();
@@ -185,11 +190,19 @@ export function MockInterviewSetupForm({
     selectedSkills.forEach((s) => formData.append("skills", s));
 
     startTransition(async () => {
+      let redirected = false;
       try {
         await createMockInterviewAction(formData);
       } catch (err: unknown) {
-        if (isNextRedirectError(err)) return;
+        if (isNextRedirectError(err)) {
+          redirected = true;
+          return;
+        }
         setError(err instanceof Error ? err.message : "Failed to launch interview call.");
+      } finally {
+        if (!redirected) {
+          submitLockRef.current = false;
+        }
       }
     });
   }
@@ -245,6 +258,7 @@ export function MockInterviewSetupForm({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  disabled={isPending}
                   aria-label="Clear focused question"
                   onClick={() => setFocusQuestionId("")}
                   className="h-7 px-2 text-xs text-neutral-400 hover:text-neutral-100 hover:bg-neutral-800"
@@ -272,11 +286,10 @@ export function MockInterviewSetupForm({
                       setSelectedType(preset.id);
                       setSelectedSkills([]);
                     }}
-                    className={`p-3 text-left rounded-lg border transition-colors text-xs flex flex-col justify-between cursor-pointer ${
-                      isSelected
-                        ? "border-indigo-500 bg-indigo-950/50 text-neutral-100"
-                        : "border-neutral-800 bg-neutral-950/60 hover:border-neutral-700 text-neutral-300"
-                    }`}
+                    className={`p-3 text-left rounded-lg border transition-colors text-xs flex flex-col justify-between cursor-pointer ${isSelected
+                      ? "border-indigo-500 bg-indigo-950/50 text-neutral-100"
+                      : "border-neutral-800 bg-neutral-950/60 hover:border-neutral-700 text-neutral-300"
+                      }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1.5 mb-1">
@@ -285,11 +298,10 @@ export function MockInterviewSetupForm({
                         </span>
                         <Badge
                           variant="outline"
-                          className={`text-[10px] px-1.5 py-0 h-4 ${
-                            isSelected
-                              ? "border-indigo-500/60 text-indigo-300 bg-indigo-500/10"
-                              : "border-neutral-700 text-neutral-400"
-                          }`}
+                          className={`text-[10px] px-1.5 py-0 h-4 ${isSelected
+                            ? "border-indigo-500/60 text-indigo-300 bg-indigo-500/10"
+                            : "border-neutral-700 text-neutral-400"
+                            }`}
                         >
                           {preset.badge}
                         </Badge>
@@ -326,11 +338,10 @@ export function MockInterviewSetupForm({
                     key={d.id}
                     type="button"
                     onClick={() => setDifficulty(d.id)}
-                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                      difficulty === d.id
-                        ? "bg-indigo-600 text-white"
-                        : "text-neutral-400 hover:text-neutral-200 hover:bg-neutral-900"
-                    }`}
+                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${difficulty === d.id
+                      ? "bg-indigo-600 text-white"
+                      : "text-neutral-400 hover:text-neutral-200 hover:bg-neutral-900"
+                      }`}
                   >
                     {d.label}
                   </button>
@@ -354,11 +365,10 @@ export function MockInterviewSetupForm({
                     key={qc.count}
                     type="button"
                     onClick={() => setQuestionCount(qc.count)}
-                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
-                      questionCount === qc.count
-                        ? "bg-indigo-600 text-white"
-                        : "text-neutral-400 hover:text-neutral-200 hover:bg-neutral-900"
-                    }`}
+                    className={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${questionCount === qc.count
+                      ? "bg-indigo-600 text-white"
+                      : "text-neutral-400 hover:text-neutral-200 hover:bg-neutral-900"
+                      }`}
                   >
                     {qc.label}
                   </button>
@@ -405,6 +415,7 @@ export function MockInterviewSetupForm({
                         <select
                           id="interview-focus-category"
                           aria-label="Filter by technical category"
+                          disabled={isPending}
                           value={focusCategory}
                           onChange={(e) => {
                             setFocusCategory(e.target.value);
@@ -433,6 +444,7 @@ export function MockInterviewSetupForm({
                         <select
                           id="interview-focus-question"
                           aria-label="Pick a specific question from bank"
+                          disabled={isPending}
                           value={focusQuestionId}
                           onChange={(e) => handleSelectFocusQuestion(e.target.value)}
                           className="h-9 w-full rounded-md border border-neutral-700 bg-neutral-900 px-2.5 text-xs text-neutral-100"
@@ -460,12 +472,12 @@ export function MockInterviewSetupForm({
                         <button
                           key={skill}
                           type="button"
+                          disabled={isPending}
                           onClick={() => toggleSkill(skill)}
-                          className={`text-xs px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${
-                            isSelected
-                              ? "bg-indigo-600 text-white border-indigo-500"
-                              : "bg-neutral-900 text-neutral-300 border-neutral-700 hover:border-neutral-600"
-                          }`}
+                          className={`text-xs px-2.5 py-1 rounded-full border transition-colors cursor-pointer ${isSelected
+                            ? "bg-indigo-600 text-white border-indigo-500"
+                            : "bg-neutral-900 text-neutral-300 border-neutral-700 hover:border-neutral-600"
+                            }`}
                         >
                           {skill}
                         </button>
@@ -494,10 +506,7 @@ export function MockInterviewSetupForm({
               className="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6 cursor-pointer"
             >
               {isPending ? (
-                <div className="flex items-center gap-2">
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  Opening Studio...
-                </div>
+                <ButtonLoader label="Opening Studio..." />
               ) : (
                 <div className="flex items-center gap-2">
                   <Mic className="w-4 h-4" />

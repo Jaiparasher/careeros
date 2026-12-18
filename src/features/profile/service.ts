@@ -165,3 +165,183 @@ export async function updateProfile(
 
   return { success: true };
 }
+
+const ACCOUNT_STORAGE_BUCKETS = ["career-files", "optimizer-assets"] as const;
+type AccountStorageBucket = (typeof ACCOUNT_STORAGE_BUCKETS)[number];
+const STORAGE_PAGE_LIMIT = 100;
+const MAX_STORAGE_DIRECTORIES = 500;
+
+function isMissingTableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    Boolean(error.message && /does not exist|schema cache/i.test(error.message))
+  );
+}
+
+function isOwnedStoragePath(userId: string, storagePath: string | null | undefined): storagePath is string {
+  return Boolean(storagePath && storagePath.startsWith(`${userId}/`));
+}
+
+async function listBucketPathsRecursive(
+  supabase: SupabaseClient,
+  bucket: AccountStorageBucket,
+  userId: string,
+  targetPaths: Set<string>
+): Promise<{ ok: boolean; error?: string }> {
+  const storageApi = supabase.storage;
+  if (!storageApi || typeof storageApi.from !== "function") {
+    return { ok: true };
+  }
+
+  const bucketClient = storageApi.from(bucket);
+  const queue: string[] = [userId];
+  const visitedPrefixes = new Set<string>();
+
+  while (queue.length > 0 && visitedPrefixes.size < MAX_STORAGE_DIRECTORIES) {
+    const prefix = queue.shift()!;
+    if (visitedPrefixes.has(prefix)) continue;
+    visitedPrefixes.add(prefix);
+
+    let offset = 0;
+    let pages = 0;
+    while (pages < MAX_STORAGE_DIRECTORIES) {
+      pages += 1;
+      const { data, error } = await bucketClient.list(prefix, {
+        limit: STORAGE_PAGE_LIMIT,
+        offset,
+      });
+
+      if (error) {
+        return {
+          ok: false,
+          error: `Failed to list files in storage bucket '${bucket}': ${error.message}`,
+        };
+      }
+
+      const items = Array.isArray(data) ? data : [];
+      for (const item of items) {
+        if (!item?.name) continue;
+        const fullPath = `${prefix}/${item.name}`;
+        // Supabase Storage returns id === null for folder entries inside a prefix.
+        if (item.id === null) {
+          if (!visitedPrefixes.has(fullPath)) {
+            queue.push(fullPath);
+          }
+        } else {
+          targetPaths.add(fullPath);
+        }
+      }
+
+      if (items.length < STORAGE_PAGE_LIMIT || items.length === 0) {
+        break;
+      }
+      offset += items.length;
+    }
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Deletes all user-owned Storage objects across private buckets and then invokes
+ * the locked `delete_own_account` RPC so all database records and auth user data
+ * cascade-delete cleanly in Postgres.
+ */
+export async function deleteOwnAccount(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<{ success: boolean; error?: string }> {
+  if (!userId) {
+    return { success: false, error: "Authentication required." };
+  }
+
+  const pathsByBucket: Record<AccountStorageBucket, Set<string>> = {
+    "career-files": new Set<string>(),
+    "optimizer-assets": new Set<string>(),
+  };
+
+  // 1. Collect tracked database storage references owned by the user
+  const [resumesRes, versionsRes, assetsRes] = await Promise.all([
+    supabase.from("resumes").select("storage_path").eq("user_id", userId),
+    supabase.from("resume_optimization_versions").select("storage_path").eq("user_id", userId),
+    supabase
+      .from("resume_optimization_assets")
+      .select("storage_bucket, storage_path")
+      .eq("user_id", userId),
+  ]);
+
+  if (resumesRes.error && !isMissingTableError(resumesRes.error)) {
+    return { success: false, error: `Failed to query resume files: ${resumesRes.error.message}` };
+  }
+  if (versionsRes.error && !isMissingTableError(versionsRes.error)) {
+    return { success: false, error: `Failed to query optimizer files: ${versionsRes.error.message}` };
+  }
+  if (assetsRes.error && !isMissingTableError(assetsRes.error)) {
+    return { success: false, error: `Failed to query optimizer assets: ${assetsRes.error.message}` };
+  }
+
+  for (const row of (resumesRes.data || []) as Array<{ storage_path?: string | null }>) {
+    if (isOwnedStoragePath(userId, row.storage_path)) {
+      pathsByBucket["career-files"].add(row.storage_path);
+    }
+  }
+
+  for (const row of (versionsRes.data || []) as Array<{ storage_path?: string | null }>) {
+    if (isOwnedStoragePath(userId, row.storage_path)) {
+      pathsByBucket["career-files"].add(row.storage_path);
+    }
+  }
+
+  for (const row of (assetsRes.data || []) as Array<{
+    storage_bucket?: string | null;
+    storage_path?: string | null;
+  }>) {
+    if (!isOwnedStoragePath(userId, row.storage_path)) continue;
+    const bucket: AccountStorageBucket =
+      row.storage_bucket === "career-files" ? "career-files" : "optimizer-assets";
+    pathsByBucket[bucket].add(row.storage_path);
+  }
+
+  // 2. Discover any remaining objects under ${userId}/ in both private buckets
+  for (const bucket of ACCOUNT_STORAGE_BUCKETS) {
+    const listResult = await listBucketPathsRecursive(
+      supabase,
+      bucket,
+      userId,
+      pathsByBucket[bucket]
+    );
+    if (!listResult.ok) {
+      return { success: false, error: listResult.error };
+    }
+  }
+
+  // 3. Remove storage objects BEFORE deleting auth.users so Storage RLS still authorizes cleanup
+  if (supabase.storage && typeof supabase.storage.from === "function") {
+    for (const bucket of ACCOUNT_STORAGE_BUCKETS) {
+      const paths = Array.from(pathsByBucket[bucket]);
+      for (let i = 0; i < paths.length; i += STORAGE_PAGE_LIMIT) {
+        const chunk = paths.slice(i, i + STORAGE_PAGE_LIMIT);
+        const { error: removeError } = await supabase.storage.from(bucket).remove(chunk);
+        if (removeError) {
+          return {
+            success: false,
+            error: `Failed to remove user files from '${bucket}': ${removeError.message}`,
+          };
+        }
+      }
+    }
+  }
+
+  // 4. Atomically delete planner restrictions, auth user, and cascading rows via Postgres RPC
+  const { error: rpcError } = await supabase.rpc("delete_own_account");
+  if (rpcError) {
+    return {
+      success: false,
+      error: `Failed to delete account: ${rpcError.message}`,
+    };
+  }
+
+  return { success: true };
+}

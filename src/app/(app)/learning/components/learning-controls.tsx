@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { useEffect, useState, useTransition } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { QueryNavLink } from "@/components/ui/query-nav-link";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ButtonLoader, InlineSpinner } from "@/components/ui/loading";
 import { AlertCircle, CheckCircle2, Save, Search, Star, X } from "lucide-react";
 import {
   seedCourseModulesAction,
@@ -31,25 +33,60 @@ export function LearningFilterBar({
   initialTrack,
 }: LearningFilterBarProps) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [searchValue, setSearchValue] = useState(initialSearch);
+  const [categoryValue, setCategoryValue] = useState(initialCategory);
+  const [statusValue, setStatusValue] = useState(initialStatus);
+  const [trackValue, setTrackValue] = useState(initialTrack);
+  const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+
+  const latestRef = useRef({
+    q: initialSearch,
+    category: initialCategory,
+    status: initialStatus,
+    track: initialTrack,
+  });
 
   useEffect(() => {
     setSearchValue(initialSearch);
-  }, [initialSearch]);
+    setCategoryValue(initialCategory);
+    setStatusValue(initialStatus);
+    setTrackValue(initialTrack);
+    latestRef.current = {
+      q: initialSearch,
+      category: initialCategory,
+      status: initialStatus,
+      track: initialTrack,
+    };
+    setPendingUrl(null);
+  }, [initialSearch, initialCategory, initialStatus, initialTrack]);
 
-  function applyParams(updates: Record<string, string>) {
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("tab");
-    Object.entries(updates).forEach(([k, v]) => {
-      if (!v || v === "all") {
-        params.delete(k);
-      } else {
-        params.set(k, v);
-      }
-    });
+  useEffect(() => {
+    if (!pendingUrl) return;
+    const t = setTimeout(() => setPendingUrl(null), 12000);
+    return () => clearTimeout(t);
+  }, [pendingUrl]);
+
+  function applyParams(updates: Partial<typeof latestRef.current>) {
+    const merged = {
+      ...latestRef.current,
+      ...updates,
+    };
+    latestRef.current = merged;
+    if ("q" in updates) setSearchValue(merged.q);
+    if ("category" in updates) setCategoryValue(merged.category);
+    if ("status" in updates) setStatusValue(merged.status);
+    if ("track" in updates) setTrackValue(merged.track);
+
+    const params = new URLSearchParams();
+    if (merged.q.trim()) params.set("q", merged.q.trim());
+    if (merged.category) params.set("category", merged.category);
+    if (merged.status && merged.status !== "all") params.set("status", merged.status);
+    if (merged.track && merged.track !== "all") params.set("track", merged.track);
+
     const qs = params.toString();
-    router.push(qs ? `/learning?${qs}` : "/learning");
+    const targetUrl = qs ? `/learning?${qs}` : "/learning";
+    setPendingUrl(targetUrl);
+    router.push(targetUrl);
   }
 
   function handleSearchSubmit(e: React.FormEvent) {
@@ -58,11 +95,16 @@ export function LearningFilterBar({
   }
 
   const hasFilters = Boolean(
+    searchValue ||
+    categoryValue ||
+    (statusValue && statusValue !== "all") ||
+    (trackValue && trackValue !== "all") ||
     initialSearch ||
     initialCategory ||
     (initialStatus && initialStatus !== "all") ||
     (initialTrack && initialTrack !== "all")
   );
+  const isFiltering = Boolean(pendingUrl);
 
   return (
     <form
@@ -73,15 +115,24 @@ export function LearningFilterBar({
         <div className="relative flex-1">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500" />
           <Input
+            id="learning-search"
+            name="q"
             type="text"
             value={searchValue}
-            onChange={(e) => setSearchValue(e.target.value)}
+            onChange={(e) => {
+              const nextQ = e.target.value;
+              setSearchValue(nextQ);
+              latestRef.current = { ...latestRef.current, q: nextQ };
+            }}
             placeholder="Search modules or topics (e.g. HashMap, Spring Boot Testing, Kafka)..."
             aria-label="Search modules or topics"
             className="pl-9 h-9 text-xs bg-neutral-950 border-neutral-800 text-neutral-100 placeholder:text-neutral-500"
           />
         </div>
         <div className="flex items-center gap-2">
+          {isFiltering && (
+            <InlineSpinner size="xs" className="text-amber-400" label="Filtering curriculum" />
+          )}
           <Button
             type="submit"
             size="sm"
@@ -91,27 +142,31 @@ export function LearningFilterBar({
             Search
           </Button>
           {hasFilters && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
+            <QueryNavLink
+              href="/learning"
               onClick={() => {
                 setSearchValue("");
-                router.push("/learning");
+                setCategoryValue("");
+                setStatusValue("all");
+                setTrackValue("all");
+                latestRef.current = { q: "", category: "", status: "all", track: "all" };
+                setPendingUrl(null);
               }}
-              className="h-9 text-xs text-neutral-400 hover:text-neutral-200 px-2.5"
+              className="inline-flex items-center justify-center rounded-lg h-9 text-xs font-medium text-neutral-400 hover:text-neutral-200 hover:bg-neutral-800 px-2.5 transition-colors"
             >
               <X className="h-3.5 w-3.5 mr-1" />
               Clear
-            </Button>
+            </QueryNavLink>
           )}
         </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
         <select
+          id="learning-category-filter"
+          name="category"
           aria-label="Filter by category"
-          value={initialCategory}
+          value={categoryValue}
           onChange={(e) => applyParams({ category: e.target.value })}
           className="h-8 rounded-md bg-neutral-950 border border-neutral-800 px-2.5 text-neutral-200 focus:outline-none focus:border-amber-500"
         >
@@ -124,8 +179,10 @@ export function LearningFilterBar({
         </select>
 
         <select
+          id="learning-status-filter"
+          name="status"
           aria-label="Filter by completion status"
-          value={initialStatus}
+          value={statusValue}
           onChange={(e) => applyParams({ status: e.target.value })}
           className="h-8 rounded-md bg-neutral-950 border border-neutral-800 px-2.5 text-neutral-200 focus:outline-none focus:border-amber-500"
         >
@@ -137,8 +194,10 @@ export function LearningFilterBar({
         </select>
 
         <select
+          id="learning-track-filter"
+          name="track"
           aria-label="Filter by learning track"
-          value={initialTrack}
+          value={trackValue}
           onChange={(e) => applyParams({ track: e.target.value })}
           className="h-8 rounded-md bg-neutral-950 border border-neutral-800 px-2.5 text-neutral-200 focus:outline-none focus:border-amber-500"
         >
@@ -161,20 +220,29 @@ export function SeedLearningButton({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const seedLockRef = useRef(false);
 
   function handleSeed() {
+    if (seedLockRef.current) return;
+    seedLockRef.current = true;
     setErrorMsg(null);
     startTransition(async () => {
-      const res =
-        kind === "modules"
-          ? await seedCourseModulesAction()
-          : await seedDefaultTopicsAction();
+      try {
+        const res =
+          kind === "modules"
+            ? await seedCourseModulesAction()
+            : await seedDefaultTopicsAction();
 
-      if (!res.success) {
-        setErrorMsg(res.error);
-        return;
+        if (!res.success) {
+          setErrorMsg(res.error);
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to initialize learning data.");
+      } finally {
+        seedLockRef.current = false;
       }
-      router.refresh();
     });
   }
 
@@ -187,7 +255,7 @@ export function SeedLearningButton({
         onClick={handleSeed}
         className="bg-amber-600 hover:bg-amber-500 text-neutral-950 font-semibold text-xs"
       >
-        {isPending ? "Initializing..." : label}
+        {isPending ? <ButtonLoader size="xs" label="Initializing..." /> : label}
       </Button>
       {errorMsg && (
         <span className="text-xs text-rose-400 flex items-center gap-1">
@@ -244,19 +312,23 @@ export function CourseModuleInlineEditor({
   function handleSave() {
     setErrorMsg(null);
     startTransition(async () => {
-      const res = await updateModuleProgressAction({
-        moduleId,
-        completionPercent: percent,
-        notes: notes.trim() ? notes.trim() : null,
-      });
+      try {
+        const res = await updateModuleProgressAction({
+          moduleId,
+          completionPercent: percent,
+          notes: notes.trim() ? notes.trim() : null,
+        });
 
-      if (!res.success) {
-        setErrorMsg(res.error);
-        return;
+        if (!res.success) {
+          setErrorMsg(res.error);
+          return;
+        }
+
+        setIsOpen(false);
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to save module progress.");
       }
-
-      setIsOpen(false);
-      router.refresh();
     });
   }
 
@@ -311,8 +383,13 @@ export function CourseModuleInlineEditor({
           onClick={handleSave}
           className="h-7 text-xs bg-amber-600 hover:bg-amber-500 text-neutral-950 font-semibold"
         >
-          <Save className="h-3 w-3 mr-1" />
-          {isPending ? "Saving..." : "Save"}
+          {isPending ? (
+            <ButtonLoader size="xs" label="Saving..." />
+          ) : (
+            <>
+              <Save className="h-3 w-3 mr-1" /> Save
+            </>
+          )}
         </Button>
         <Button
           type="button"
@@ -412,32 +489,36 @@ export function TopicAssessmentInlineEditor({
   function handleSave() {
     setErrorMsg(null);
     startTransition(async () => {
-      let nextRevisionDays: number | null | undefined;
-      if (revisionChoice === "clear") {
-        nextRevisionDays = null;
-      } else if (revisionChoice === "keep") {
-        nextRevisionDays = status === "strong" && isRevisionDue ? null : undefined;
-      } else {
-        nextRevisionDays = Number(revisionChoice);
+      try {
+        let nextRevisionDays: number | null | undefined;
+        if (revisionChoice === "clear") {
+          nextRevisionDays = null;
+        } else if (revisionChoice === "keep") {
+          nextRevisionDays = status === "strong" && isRevisionDue ? null : undefined;
+        } else {
+          nextRevisionDays = Number(revisionChoice);
+        }
+
+        const res = await updateTopicAssessmentAction({
+          topicId: topic.id,
+          confidenceScore: confidence,
+          assessmentStatus: status,
+          interviewReady: ready,
+          evidenceNotes: notes.trim() ? notes.trim() : null,
+          nextRevisionDays,
+        });
+
+        if (!res.success) {
+          setErrorMsg(res.error);
+          return;
+        }
+
+        setSavedFlag(true);
+        setIsOpen(false);
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to save assessment.");
       }
-
-      const res = await updateTopicAssessmentAction({
-        topicId: topic.id,
-        confidenceScore: confidence,
-        assessmentStatus: status,
-        interviewReady: ready,
-        evidenceNotes: notes.trim() ? notes.trim() : null,
-        nextRevisionDays,
-      });
-
-      if (!res.success) {
-        setErrorMsg(res.error);
-        return;
-      }
-
-      setSavedFlag(true);
-      setIsOpen(false);
-      router.refresh();
     });
   }
 
@@ -549,8 +630,13 @@ export function TopicAssessmentInlineEditor({
             onClick={handleSave}
             className="h-7 text-xs bg-amber-600 hover:bg-amber-500 text-neutral-950 font-semibold"
           >
-            <Save className="h-3 w-3 mr-1" />
-            {isPending ? "Saving..." : "Save"}
+            {isPending ? (
+              <ButtonLoader size="xs" label="Saving..." />
+            ) : (
+              <>
+                <Save className="h-3 w-3 mr-1" /> Save
+              </>
+            )}
           </Button>
           <Button
             type="button"

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Plus, X, Trash2, Edit3, Loader2 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
+import { Plus, X, Trash2, Edit3, Loader2, AlertCircle } from "lucide-react";
 import {
   createFeatureAction,
   updateFeatureAction,
@@ -21,7 +22,11 @@ interface FeaturesTabProps {
 export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingFeature, setEditingFeature] = useState<ProjectFeatureRecord | null>(null);
+  const [busyFeatureId, setBusyFeatureId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<"status" | "delete" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const actionLockRef = useRef(false);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -105,9 +110,25 @@ export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
   }
 
   function handleDelete(featureId: string) {
+    if (actionLockRef.current) return;
     if (confirm("Are you sure you want to delete this feature?")) {
+      actionLockRef.current = true;
+      setBusyFeatureId(featureId);
+      setBusyAction("delete");
+      setActionError(null);
       startTransition(async () => {
-        await deleteFeatureAction(projectId, featureId);
+        try {
+          const res = await deleteFeatureAction(projectId, featureId);
+          if (res && !res.success) {
+            setActionError(res.error || "Failed to delete feature.");
+          }
+        } catch (err: unknown) {
+          setActionError(err instanceof Error ? err.message : "Failed to delete feature.");
+        } finally {
+          actionLockRef.current = false;
+          setBusyFeatureId(null);
+          setBusyAction(null);
+        }
       });
     }
   }
@@ -116,8 +137,24 @@ export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
     featureId: string,
     newStatus: "planned" | "in_progress" | "implemented" | "blocked" | "done"
   ) {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+    setBusyFeatureId(featureId);
+    setBusyAction("status");
+    setActionError(null);
     startTransition(async () => {
-      await updateFeatureAction(projectId, featureId, { status: newStatus });
+      try {
+        const res = await updateFeatureAction(projectId, featureId, { status: newStatus });
+        if (res && !res.success) {
+          setActionError(res.error || "Failed to update feature status.");
+        }
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : "Failed to update feature status.");
+      } finally {
+        actionLockRef.current = false;
+        setBusyFeatureId(null);
+        setBusyAction(null);
+      }
     });
   }
 
@@ -147,12 +184,23 @@ export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
         </div>
         <Button
           onClick={openCreateModal}
+          disabled={isPending}
           size="sm"
           className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1.5"
         >
           <Plus className="h-3.5 w-3.5" /> Add Feature
         </Button>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {features.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-800 p-8 text-center space-y-3">
@@ -184,8 +232,12 @@ export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                    {isPending && busyFeatureId === f.id && busyAction === "status" && (
+                      <InlineSpinner size="xs" className="text-emerald-400" label="Updating status" />
+                    )}
                     {/* Status quick select */}
                     <select
+                      disabled={isPending}
                       value={f.status}
                       onChange={(e) =>
                         handleQuickStatusChange(
@@ -193,7 +245,7 @@ export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
                           e.target.value as "planned" | "in_progress" | "implemented" | "blocked" | "done"
                         )
                       }
-                      className="rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 focus:outline-none"
+                      className="rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 focus:outline-none disabled:opacity-60"
                     >
                       <option value="planned">Planned</option>
                       <option value="in_progress">In Progress</option>
@@ -203,18 +255,26 @@ export function FeaturesTab({ projectId, features }: FeaturesTabProps) {
                     </select>
 
                     <button
+                      type="button"
+                      disabled={isPending}
                       onClick={() => openEditModal(f)}
-                      className="text-neutral-400 hover:text-neutral-200 p-1 transition"
+                      className="text-neutral-400 hover:text-neutral-200 p-1 transition disabled:opacity-50"
                       title="Edit feature"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
                     <button
+                      type="button"
+                      disabled={isPending}
                       onClick={() => handleDelete(f.id)}
-                      className="text-neutral-400 hover:text-red-400 p-1 transition"
+                      className="text-neutral-400 hover:text-red-400 p-1 transition disabled:opacity-50"
                       title="Delete feature"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {isPending && busyFeatureId === f.id && busyAction === "delete" ? (
+                        <InlineSpinner size="xs" className="text-red-400" label="Deleting feature" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>

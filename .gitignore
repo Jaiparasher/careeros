@@ -45,3 +45,6 @@ next-env.d.ts
 
 # private uploads
 /private-uploads/
+
+# local automation logs and runtime PID state
+/logs/

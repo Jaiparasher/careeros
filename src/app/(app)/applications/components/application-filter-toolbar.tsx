@@ -1,9 +1,11 @@
 "use client";
 
+import { useEffect, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, LayoutGrid, Table, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { InlineSpinner } from "@/components/ui/loading";
 import { stageLabels } from "@/features/applications/schema";
 
 interface ApplicationFilterToolbarProps {
@@ -18,12 +20,35 @@ export function ApplicationFilterToolbar({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
 
   const currentSearch = searchParams.get("q") || "";
+  const [searchInput, setSearchInput] = useState(currentSearch);
   const currentStage = searchParams.get("stage") || "all";
   const currentWorkMode = searchParams.get("work_mode") || "all";
   const currentSort = searchParams.get("sort") || "recent";
   const currentFilter = searchParams.get("filter");
+
+  useEffect(() => {
+    setSearchInput(currentSearch);
+  }, [currentSearch]);
+
+  useEffect(() => {
+    if (searchInput === currentSearch) return;
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(searchParams.toString());
+      if (!searchInput.trim()) {
+        params.delete("q");
+      } else {
+        params.set("q", searchInput.trim());
+      }
+      const qs = params.toString();
+      startTransition(() => {
+        router.replace(qs ? `${pathname}?${qs}` : pathname);
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchInput, currentSearch, pathname, router, searchParams]);
 
   function updateParams(updates: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
@@ -34,15 +59,21 @@ export function ApplicationFilterToolbar({
         params.set(key, val);
       }
     });
-    router.replace(`${pathname}?${params.toString()}`);
+    const qs = params.toString();
+    startTransition(() => {
+      router.replace(qs ? `${pathname}?${qs}` : pathname);
+    });
   }
 
   function handleClearAll() {
-    router.replace(pathname);
+    setSearchInput("");
+    startTransition(() => {
+      router.replace(pathname);
+    });
   }
 
   const hasActiveFilters =
-    Boolean(currentSearch) ||
+    Boolean(currentSearch || searchInput) ||
     currentStage !== "all" ||
     currentWorkMode !== "all" ||
     Boolean(currentFilter);
@@ -55,10 +86,15 @@ export function ApplicationFilterToolbar({
         <Input
           type="text"
           placeholder="Search by company, role, location..."
-          value={currentSearch}
-          onChange={(e) => updateParams({ q: e.target.value })}
-          className="bg-neutral-950 border-neutral-800 text-xs pl-8 h-8"
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          className="bg-neutral-950 border-neutral-800 text-xs pl-8 pr-8 h-8"
         />
+        {isPending && (
+          <span className="absolute right-2.5 top-2.5">
+            <InlineSpinner size="xs" className="text-emerald-400" label="Filtering applications" />
+          </span>
+        )}
       </div>
 
       {/* Filter Selectors */}

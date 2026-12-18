@@ -66,7 +66,7 @@ export function ProjectCard({ project, featureCount = 0, bugCount = 0 }: Project
               </span>
             </div>
             <CardTitle className="text-base font-bold text-neutral-100 truncate group-hover:text-emerald-400 transition">
-              <Link href={`/projects/${project.id}`}>{project.name}</Link>
+              <Link href={`/projects/${project.id}`} prefetch={false}>{project.name}</Link>
             </CardTitle>
           </div>
 
@@ -141,6 +141,7 @@ export function ProjectCard({ project, featureCount = 0, bugCount = 0 }: Project
 
           <Link
             href={`/projects/${project.id}`}
+            prefetch={false}
             className="flex items-center gap-1 text-emerald-400 hover:text-emerald-300 font-medium transition"
           >
             Workspace <ArrowRight className="h-3 w-3" />

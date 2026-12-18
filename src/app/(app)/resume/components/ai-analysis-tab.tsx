@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { CardSkeleton, InlineSpinner } from "@/components/ui/loading";
 import {
   Sparkles,
-  Loader2,
   AlertCircle,
   History,
   Trash2,
@@ -38,6 +38,7 @@ interface AiAnalysisTabProps {
   applications: ApplicationOption[];
   initialResumeId?: string;
   initialJdId?: string;
+  initialAnalyses?: AiResumeJdAnalysisReport[];
 }
 
 export function AiAnalysisTab({
@@ -46,6 +47,7 @@ export function AiAnalysisTab({
   applications,
   initialResumeId,
   initialJdId,
+  initialAnalyses,
 }: AiAnalysisTabProps) {
   const defaultResume =
     resumes.find((r) => r.id === initialResumeId) ||
@@ -72,25 +74,44 @@ export function AiAnalysisTab({
   );
   const [jdRawText, setJdRawText] = useState<string>(defaultJd?.raw_text || "");
 
-  const [activeReport, setActiveReport] = useState<AiResumeJdAnalysisReport | null>(null);
-  const [history, setHistory] = useState<AiResumeJdAnalysisReport[]>([]);
+  const [activeReport, setActiveReport] = useState<AiResumeJdAnalysisReport | null>(
+    () => (initialAnalyses && initialAnalyses.length > 0 ? initialAnalyses[0] : null)
+  );
+  const [history, setHistory] = useState<AiResumeJdAnalysisReport[]>(
+    () => initialAnalyses ?? []
+  );
+  const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(
+    initialAnalyses === undefined
+  );
+  const [deletingHistoryId, setDeletingHistoryId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const runLockRef = useRef(false);
+  const deleteLockRef = useRef(false);
 
   useEffect(() => {
+    if (initialAnalyses !== undefined) return;
+    let cancelled = false;
     async function loadHistory() {
       try {
         const res = await listAiResumeJdAnalysesAction();
-        if (res.success && res.data) {
+        if (!cancelled && res.success && res.data) {
           setHistory(res.data);
           setActiveReport((prev) => (prev ? prev : res.data && res.data.length > 0 ? res.data[0] : null));
         }
       } catch {
         // history fetch error ignored gracefully
+      } finally {
+        if (!cancelled) {
+          setIsLoadingHistory(false);
+        }
       }
     }
     loadHistory();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [initialAnalyses]);
 
   function handleJdSelectionChange(id: string) {
     setSelectedJdId(id);
@@ -109,6 +130,7 @@ export function AiAnalysisTab({
   }
 
   function handleRunAnalysis() {
+    if (runLockRef.current) return;
     setError(null);
 
     if (!selectedResumeId) {
@@ -129,34 +151,54 @@ export function AiAnalysisTab({
       return;
     }
 
+    runLockRef.current = true;
     startTransition(async () => {
-      const res = await runAiResumeJdAnalysisAction({
-        resumeId: selectedResumeId,
-        jobDescriptionId: selectedJdId === "custom" ? undefined : selectedJdId,
-        customJdText: selectedJdId === "custom" ? jdRawText : undefined,
-        customCompany: selectedJdId === "custom" ? customCompany : undefined,
-        customRoleTitle: selectedJdId === "custom" ? customRole : undefined,
-        targetRole: customTargetRole,
-      });
+      try {
+        const res = await runAiResumeJdAnalysisAction({
+          resumeId: selectedResumeId,
+          jobDescriptionId: selectedJdId === "custom" ? undefined : selectedJdId,
+          customJdText: selectedJdId === "custom" ? jdRawText : undefined,
+          customCompany: selectedJdId === "custom" ? customCompany : undefined,
+          customRoleTitle: selectedJdId === "custom" ? customRole : undefined,
+          targetRole: customTargetRole,
+        });
 
-      if (!res.success || !res.data) {
-        setError(res.error || "AI analysis failed. Please try again.");
-      } else {
-        setActiveReport(res.data);
-        setHistory((prev) => [res.data!, ...prev.filter((h) => h.id !== res.data!.id)]);
+        if (!res.success || !res.data) {
+          setError(res.error || "AI analysis failed. Please try again.");
+        } else {
+          setActiveReport(res.data);
+          setHistory((prev) => [res.data!, ...prev.filter((h) => h.id !== res.data!.id)]);
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "AI analysis failed. Please try again.");
+      } finally {
+        runLockRef.current = false;
       }
     });
   }
 
   async function handleDeleteHistoryItem(id: string, e: React.MouseEvent) {
     e.stopPropagation();
-    const res = await deleteAiAnalysisAction(id);
-    if (res.success) {
-      setHistory((prev) => prev.filter((h) => h.id !== id));
-      if (activeReport?.id === id) {
+    if (deleteLockRef.current) return;
+    deleteLockRef.current = true;
+    setDeletingHistoryId(id);
+    setError(null);
+    try {
+      const res = await deleteAiAnalysisAction(id);
+      if (res.success) {
         const remaining = history.filter((h) => h.id !== id);
-        setActiveReport(remaining[0] || null);
+        setHistory(remaining);
+        if (activeReport?.id === id) {
+          setActiveReport(remaining[0] || null);
+        }
+      } else {
+        setError(res.error || "Failed to delete analysis report.");
       }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to delete analysis report.");
+    } finally {
+      deleteLockRef.current = false;
+      setDeletingHistoryId(null);
     }
   }
 
@@ -295,10 +337,10 @@ export function AiAnalysisTab({
             className="bg-amber-600 hover:bg-amber-500 text-neutral-950 font-semibold text-xs px-5 py-2"
           >
             {isPending ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+              <span className="inline-flex items-center gap-2">
+                <InlineSpinner size="sm" />
                 Analyzing with Gemini AI...
-              </>
+              </span>
             ) : (
               <>
                 <Sparkles className="h-4 w-4 mr-2" />
@@ -352,11 +394,17 @@ export function AiAnalysisTab({
                     <span>{new Date(h.analyzedAt).toLocaleDateString()}</span>
                     {h.id && (
                       <button
+                        type="button"
+                        disabled={deletingHistoryId === h.id}
                         onClick={(e) => handleDeleteHistoryItem(h.id!, e)}
-                        className="text-neutral-500 hover:text-rose-400 p-0.5"
+                        className="text-neutral-500 hover:text-rose-400 p-0.5 disabled:opacity-50"
                         title="Delete report"
                       >
-                        <Trash2 className="h-3 w-3" />
+                        {deletingHistoryId === h.id ? (
+                          <InlineSpinner size="xs" className="text-rose-400" label="Deleting report" />
+                        ) : (
+                          <Trash2 className="h-3 w-3" />
+                        )}
                       </button>
                     )}
                   </div>
@@ -368,11 +416,14 @@ export function AiAnalysisTab({
       )}
 
       {/* Active Analysis Report */}
-      {activeReport ? (
+      {isLoadingHistory ? (
+        <CardSkeleton lines={5} />
+      ) : activeReport ? (
         <AiAnalysisReport
           report={activeReport}
           applications={applications}
           onRerun={handleRunAnalysis}
+          isRerunning={isPending}
         />
       ) : (
         !isPending && (

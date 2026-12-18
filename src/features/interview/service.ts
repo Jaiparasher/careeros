@@ -232,7 +232,10 @@ export async function getQuestions(
 ): Promise<{ questions: QuestionBankItem[]; totalCount: number }> {
   let query = supabase
     .from("interview_question_bank")
-    .select("*", { count: "exact" })
+    .select(
+      "id, user_id, skill_slug, skill_name, skill_category, topic, subtopic, question_title, question_prompt, question_type, difficulty, priority, target_roles, tags, expected_answer_points, follow_up_questions, estimated_minutes, source_name, source_url, source_external_id, origin, status, confidence_score, last_attempted_at, next_revision_at, is_active, created_at, updated_at",
+      { count: "exact" }
+    )
     .eq("user_id", userId)
     .eq("is_active", true);
 

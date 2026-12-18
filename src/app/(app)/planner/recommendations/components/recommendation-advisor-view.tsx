@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLoader } from "@/components/ui/loading";
 import {
   Sparkles,
-  Loader2,
   CheckCircle2,
   Clock,
   ArrowRight,
@@ -60,6 +60,9 @@ export function RecommendationAdvisorView({
   const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [busyRecId, setBusyRecId] = useState<string | "all" | null>(null);
+  const generateLockRef = useRef(false);
+  const acceptLockRef = useRef(false);
 
   const dailyMinutes = sessionResult?.dailyAvailableMinutes ?? initialDaily;
   const currentPlanned = sessionResult?.currentPlannedMinutes ?? initialPlanned;
@@ -77,46 +80,63 @@ export function RecommendationAdvisorView({
   const totalProjectedMinutes = currentPlanned + newlyAcceptedMinutes + pendingMinutes;
 
   function handleGenerate() {
+    if (generateLockRef.current) return;
+    generateLockRef.current = true;
     setError(null);
     setSuccessMessage(null);
     startGenerateTransition(async () => {
-      const res = await generateStudyRecommendationsAction();
-      if (res.success) {
-        setSessionResult(res.data);
-        setRecommendations(res.data.recommendations);
-        setAcceptedIds(new Set());
-        setDismissedIds(new Set());
-      } else {
-        setError(res.error || "Failed to generate study recommendations.");
+      try {
+        const res = await generateStudyRecommendationsAction();
+        if (res.success) {
+          setSessionResult(res.data);
+          setRecommendations(res.data.recommendations);
+          setAcceptedIds(new Set());
+          setDismissedIds(new Set());
+        } else {
+          setError(res.error || "Failed to generate study recommendations.");
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to generate study recommendations.");
+      } finally {
+        generateLockRef.current = false;
       }
     });
   }
 
   function handleAcceptSingle(rec: StudyRecommendation) {
-    if (acceptedIds.has(rec.id) || isAccepting) return;
+    if (acceptedIds.has(rec.id) || isAccepting || acceptLockRef.current) return;
+    acceptLockRef.current = true;
+    setBusyRecId(rec.id);
     setError(null);
     setSuccessMessage(null);
 
     startAcceptTransition(async () => {
-      const res = await acceptStudyRecommendationAction({
-        candidateId: rec.candidateId,
-        type: rec.type,
-        title: rec.title,
-        category: rec.category,
-        entityId: rec.entityId,
-        priority: rec.priority === "high" ? "high" : rec.priority === "low" ? "low" : "normal",
-        estimatedMinutes: rec.estimatedMinutes,
-        reason: rec.reason,
-        expectedOutcome: rec.expectedOutcome,
-        idempotencyKey: `rec:${rec.type}:${rec.entityId || rec.title}:${new Date().toISOString().slice(0, 10)}`,
-      });
+      try {
+        const res = await acceptStudyRecommendationAction({
+          candidateId: rec.candidateId,
+          type: rec.type,
+          title: rec.title,
+          category: rec.category,
+          entityId: rec.entityId,
+          priority: rec.priority === "high" ? "high" : rec.priority === "low" ? "low" : "normal",
+          estimatedMinutes: rec.estimatedMinutes,
+          reason: rec.reason,
+          expectedOutcome: rec.expectedOutcome,
+          idempotencyKey: `rec:${rec.type}:${rec.entityId || rec.title}:${new Date().toISOString().slice(0, 10)}`,
+        });
 
-      if (res.success) {
-        setAcceptedIds((prev) => new Set([...prev, rec.id]));
-        setSuccessMessage(`Added "${rec.title}" to today's study plan.`);
-        router.refresh();
-      } else {
-        setError(res.error || "Failed to accept recommendation.");
+        if (res.success) {
+          setAcceptedIds((prev) => new Set([...prev, rec.id]));
+          setSuccessMessage(`Added "${rec.title}" to today's study plan.`);
+          router.refresh();
+        } else {
+          setError(res.error || "Failed to accept recommendation.");
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to accept recommendation.");
+      } finally {
+        acceptLockRef.current = false;
+        setBusyRecId(null);
       }
     });
   }
@@ -126,32 +146,41 @@ export function RecommendationAdvisorView({
   }
 
   function handleAcceptAllPending() {
-    if (pendingRecommendations.length === 0 || isAccepting) return;
+    if (pendingRecommendations.length === 0 || isAccepting || acceptLockRef.current) return;
+    acceptLockRef.current = true;
+    setBusyRecId("all");
     setError(null);
     setSuccessMessage(null);
 
     startAcceptTransition(async () => {
-      const payload = pendingRecommendations.map((r) => ({
-        candidateId: r.candidateId,
-        type: r.type,
-        title: r.title,
-        category: r.category,
-        entityId: r.entityId,
-        priority: (r.priority === "high" ? "high" : r.priority === "low" ? "low" : "normal") as "high" | "low" | "normal",
-        estimatedMinutes: r.estimatedMinutes,
-        reason: r.reason,
-        expectedOutcome: r.expectedOutcome,
-        idempotencyKey: `rec:${r.type}:${r.entityId || r.title}:${new Date().toISOString().slice(0, 10)}`,
-      }));
+      try {
+        const payload = pendingRecommendations.map((r) => ({
+          candidateId: r.candidateId,
+          type: r.type,
+          title: r.title,
+          category: r.category,
+          entityId: r.entityId,
+          priority: (r.priority === "high" ? "high" : r.priority === "low" ? "low" : "normal") as "high" | "low" | "normal",
+          estimatedMinutes: r.estimatedMinutes,
+          reason: r.reason,
+          expectedOutcome: r.expectedOutcome,
+          idempotencyKey: `rec:${r.type}:${r.entityId || r.title}:${new Date().toISOString().slice(0, 10)}`,
+        }));
 
-      const res = await acceptAllStudyRecommendationsAction({ recommendations: payload });
+        const res = await acceptAllStudyRecommendationsAction({ recommendations: payload });
 
-      if (res.success) {
-        setAcceptedIds((prev) => new Set([...prev, ...pendingRecommendations.map((r) => r.id)]));
-        setSuccessMessage(`Successfully scheduled ${res.data.length} recommendations into today's agenda.`);
-        router.refresh();
-      } else {
-        setError(res.error || "Failed to accept recommendations.");
+        if (res.success) {
+          setAcceptedIds((prev) => new Set([...prev, ...pendingRecommendations.map((r) => r.id)]));
+          setSuccessMessage(`Successfully scheduled ${res.data.length} recommendations into today's agenda.`);
+          router.refresh();
+        } else {
+          setError(res.error || "Failed to accept recommendations.");
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to accept recommendations.");
+      } finally {
+        acceptLockRef.current = false;
+        setBusyRecId(null);
       }
     });
   }
@@ -232,10 +261,7 @@ export function RecommendationAdvisorView({
               className="bg-amber-600 hover:bg-amber-500 text-white text-xs gap-1.5 h-8 px-3"
             >
               {isGenerating ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Analyzing Learning Gaps...
-                </>
+                <ButtonLoader size="xs" label="Analyzing Learning Gaps..." />
               ) : (
                 <>
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -386,12 +412,14 @@ export function RecommendationAdvisorView({
               disabled={isAccepting}
               className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1.5 h-8 px-3"
             >
-              {isAccepting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {isAccepting && busyRecId === "all" ? (
+                <ButtonLoader size="xs" label="Scheduling All..." />
               ) : (
-                <Check className="h-3.5 w-3.5" />
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  Accept All Pending ({pendingRecommendations.length})
+                </>
               )}
-              Accept All Pending ({pendingRecommendations.length})
             </Button>
           )}
         </div>
@@ -450,13 +478,20 @@ export function RecommendationAdvisorView({
                           disabled={isAccepting}
                           className="bg-amber-600 hover:bg-amber-500 text-white text-xs h-8 px-3 gap-1.5"
                         >
-                          {isAccepting ? <Loader2 className="h-3 w-3 animate-spin" /> : <CalendarCheck2 className="h-3.5 w-3.5" />}
-                          Accept & Schedule
+                          {isAccepting && busyRecId === rec.id ? (
+                            <ButtonLoader size="xs" label="Scheduling..." />
+                          ) : (
+                            <>
+                              <CalendarCheck2 className="h-3.5 w-3.5" />
+                              Accept &amp; Schedule
+                            </>
+                          )}
                         </Button>
 
                         <button
                           onClick={() => handleDismiss(rec.id)}
-                          className="p-1.5 text-neutral-500 hover:text-neutral-300 rounded-lg hover:bg-neutral-800 transition"
+                          disabled={isAccepting && busyRecId === rec.id}
+                          className="p-1.5 text-neutral-500 hover:text-neutral-300 rounded-lg hover:bg-neutral-800 transition disabled:opacity-50"
                           title="Dismiss recommendation"
                         >
                           <X className="h-4 w-4" />
@@ -515,10 +550,17 @@ export function RecommendationAdvisorView({
               <div className="pt-2">
                 <Button
                   onClick={handleGenerate}
+                  disabled={isGenerating}
                   className="bg-amber-600 hover:bg-amber-500 text-white text-xs gap-1.5 h-8 px-4"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Analyze Study Gaps Now
+                  {isGenerating ? (
+                    <ButtonLoader size="xs" label="Analyzing Learning Gaps..." />
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Analyze Study Gaps Now
+                    </>
+                  )}
                 </Button>
               </div>
             )}

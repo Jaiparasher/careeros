@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,15 @@ export function CreateProjectModal() {
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !isPending) setIsOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isPending]);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -94,12 +103,19 @@ export function CreateProjectModal() {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-project-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm overflow-y-auto"
+    >
       <div className="relative w-full max-w-xl rounded-xl border border-neutral-800 bg-neutral-900 p-6 shadow-2xl text-neutral-100 my-8">
         <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
-          <h3 className="text-lg font-semibold">Create New Project</h3>
+          <h3 id="create-project-modal-title" className="text-lg font-semibold">Create New Project</h3>
           <button
+            type="button"
             onClick={() => setIsOpen(false)}
+            aria-label="Close modal"
             className="text-neutral-400 hover:text-neutral-200 transition"
           >
             <X className="h-5 w-5" />

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Plus, Bug, X, Trash2, Edit3, Loader2 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
+import { Plus, Bug, X, Trash2, Edit3, Loader2, AlertCircle } from "lucide-react";
 import {
   createBugAction,
   updateBugAction,
@@ -22,7 +23,11 @@ interface BugsTabProps {
 export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBug, setEditingBug] = useState<ProjectBugRecord | null>(null);
+  const [busyBugId, setBusyBugId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<"status" | "delete" | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const actionLockRef = useRef(false);
 
   const [formData, setFormData] = useState({
     title: "",
@@ -86,9 +91,25 @@ export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
   }
 
   function handleDelete(bugId: string) {
+    if (actionLockRef.current) return;
     if (confirm("Are you sure you want to delete this bug record?")) {
+      actionLockRef.current = true;
+      setBusyBugId(bugId);
+      setBusyAction("delete");
+      setActionError(null);
       startTransition(async () => {
-        await deleteBugAction(projectId, bugId);
+        try {
+          const res = await deleteBugAction(projectId, bugId);
+          if (res && !res.success) {
+            setActionError(res.error || "Failed to delete bug record.");
+          }
+        } catch (err: unknown) {
+          setActionError(err instanceof Error ? err.message : "Failed to delete bug record.");
+        } finally {
+          actionLockRef.current = false;
+          setBusyBugId(null);
+          setBusyAction(null);
+        }
       });
     }
   }
@@ -97,8 +118,24 @@ export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
     bugId: string,
     newStatus: "open" | "investigating" | "fixed" | "closed"
   ) {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
+    setBusyBugId(bugId);
+    setBusyAction("status");
+    setActionError(null);
     startTransition(async () => {
-      await updateBugAction(projectId, bugId, { status: newStatus });
+      try {
+        const res = await updateBugAction(projectId, bugId, { status: newStatus });
+        if (res && !res.success) {
+          setActionError(res.error || "Failed to update bug status.");
+        }
+      } catch (err: unknown) {
+        setActionError(err instanceof Error ? err.message : "Failed to update bug status.");
+      } finally {
+        actionLockRef.current = false;
+        setBusyBugId(null);
+        setBusyAction(null);
+      }
     });
   }
 
@@ -137,12 +174,23 @@ export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
         </div>
         <Button
           onClick={openCreateModal}
+          disabled={isPending}
           size="sm"
           className="bg-amber-600 hover:bg-amber-500 text-white text-xs gap-1.5"
         >
           <Plus className="h-3.5 w-3.5" /> Record Bug
         </Button>
       </div>
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {bugs.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-800 p-8 text-center space-y-3">
@@ -180,7 +228,11 @@ export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
                   </div>
 
                   <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                    {isPending && busyBugId === b.id && busyAction === "status" && (
+                      <InlineSpinner size="xs" className="text-amber-400" label="Updating bug status" />
+                    )}
                     <select
+                      disabled={isPending}
                       value={b.status}
                       onChange={(e) =>
                         handleQuickStatusChange(
@@ -188,7 +240,7 @@ export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
                           e.target.value as "open" | "investigating" | "fixed" | "closed"
                         )
                       }
-                      className="rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 focus:outline-none"
+                      className="rounded border border-neutral-800 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-200 focus:outline-none disabled:opacity-60"
                     >
                       <option value="open">Open</option>
                       <option value="investigating">Investigating</option>
@@ -197,18 +249,26 @@ export function BugsTab({ projectId, bugs, features }: BugsTabProps) {
                     </select>
 
                     <button
+                      type="button"
+                      disabled={isPending}
                       onClick={() => openEditModal(b)}
-                      className="text-neutral-400 hover:text-neutral-200 p-1 transition"
+                      className="text-neutral-400 hover:text-neutral-200 p-1 transition disabled:opacity-50"
                       title="Edit bug"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
                     <button
+                      type="button"
+                      disabled={isPending}
                       onClick={() => handleDelete(b.id)}
-                      className="text-neutral-400 hover:text-red-400 p-1 transition"
+                      className="text-neutral-400 hover:text-red-400 p-1 transition disabled:opacity-50"
                       title="Delete bug"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {isPending && busyBugId === b.id && busyAction === "delete" ? (
+                        <InlineSpinner size="xs" className="text-red-400" label="Deleting bug" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>

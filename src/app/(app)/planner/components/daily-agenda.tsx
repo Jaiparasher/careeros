@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLoader, InlineSpinner } from "@/components/ui/loading";
 import {
   Calendar,
   Clock,
@@ -34,7 +35,11 @@ interface DailyAgendaProps {
 export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [isNavigating, startNavTransition] = useTransition();
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<"toggle" | "defer" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const actionLockRef = useRef(false);
 
   const currentDate = new Date(agenda.date);
 
@@ -43,11 +48,17 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
     const next = new Date(currentDate);
     next.setDate(next.getDate() + offsetDays);
     const dateStr = next.toISOString().slice(0, 10);
-    router.push(`/planner?date=${dateStr}`);
+    startNavTransition(() => {
+      router.push(`/planner?date=${dateStr}`);
+    });
   }
 
   function handleToggle(taskId: string, currentCompleted: boolean) {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
     setActionError(null);
+    setBusyTaskId(taskId);
+    setBusyAction("toggle");
     startTransition(async () => {
       try {
         const res = await toggleTaskAction({ taskId, completed: !currentCompleted });
@@ -58,12 +69,20 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
         router.refresh();
       } catch (err: unknown) {
         setActionError(err instanceof Error ? err.message : "Failed to update task status.");
+      } finally {
+        actionLockRef.current = false;
+        setBusyTaskId(null);
+        setBusyAction(null);
       }
     });
   }
 
   function handleRescheduleTomorrow(taskId: string) {
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
     setActionError(null);
+    setBusyTaskId(taskId);
+    setBusyAction("defer");
     const tomorrow = new Date(currentDate);
     tomorrow.setDate(tomorrow.getDate() + 1);
     const dateStr = tomorrow.toISOString().slice(0, 10);
@@ -78,6 +97,10 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
         router.refresh();
       } catch (err: unknown) {
         setActionError(err instanceof Error ? err.message : "Failed to reschedule task.");
+      } finally {
+        actionLockRef.current = false;
+        setBusyTaskId(null);
+        setBusyAction(null);
       }
     });
   }
@@ -140,18 +163,24 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
             <Button
               variant="outline"
               size="sm"
+              disabled={isNavigating}
               onClick={() => navigateDay(-1)}
               className="h-8 px-2 border-neutral-800 text-neutral-300 hover:bg-neutral-800 text-xs"
             >
               <ChevronLeft className="h-3.5 w-3.5 mr-1" /> Previous
             </Button>
             <div className="px-3 py-1 rounded-lg bg-neutral-950 border border-neutral-800 text-xs sm:text-sm font-semibold text-neutral-100 flex items-center gap-1.5">
-              <Calendar className="h-4 w-4 text-cyan-400" />
+              {isNavigating ? (
+                <InlineSpinner size="xs" className="text-cyan-400" label="Loading agenda" />
+              ) : (
+                <Calendar className="h-4 w-4 text-cyan-400" />
+              )}
               <span>{agenda.date}</span>
             </div>
             <Button
               variant="outline"
               size="sm"
+              disabled={isNavigating}
               onClick={() => navigateDay(1)}
               className="h-8 px-2 border-neutral-800 text-neutral-300 hover:bg-neutral-800 text-xs"
             >
@@ -265,13 +294,18 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
                       type="button"
                       disabled={isPending}
                       onClick={() => handleToggle(task.id, isCompleted)}
-                      className="mt-0.5 text-neutral-600 hover:text-emerald-400 transition"
+                      aria-label={isCompleted ? "Mark task incomplete" : "Mark task complete"}
+                      className="mt-0.5 text-neutral-600 hover:text-emerald-400 transition disabled:opacity-60"
                     >
-                      <CheckCircle2
-                        className={`h-5 w-5 ${
-                          isCompleted ? "fill-emerald-500 text-black" : "text-neutral-500"
-                        }`}
-                      />
+                      {isPending && busyTaskId === task.id && busyAction === "toggle" ? (
+                        <InlineSpinner size="md" className="text-emerald-400" />
+                      ) : (
+                        <CheckCircle2
+                          className={`h-5 w-5 ${
+                            isCompleted ? "fill-emerald-500 text-black" : "text-neutral-500"
+                          }`}
+                        />
+                      )}
                     </button>
 
                     <div className="space-y-1">
@@ -315,6 +349,7 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
                     {task.interview_question_id && (
                       <Link
                         href={`/interview-questions/${task.interview_question_id}`}
+                        prefetch={false}
                         className="text-xs text-cyan-400 hover:text-cyan-300 px-2.5 py-1 rounded bg-neutral-800/80 hover:bg-neutral-800 transition inline-flex items-center gap-1"
                       >
                         Rubric <ArrowRight className="h-3 w-3" />
@@ -324,6 +359,7 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
                     {task.question_id && (
                       <Link
                         href={`/dsa/${task.question_id}`}
+                        prefetch={false}
                         className="text-xs text-blue-400 hover:text-blue-300 px-2.5 py-1 rounded bg-neutral-800/80 hover:bg-neutral-800 transition inline-flex items-center gap-1"
                       >
                         Solve DSA <ArrowRight className="h-3 w-3" />
@@ -335,10 +371,14 @@ export function DailyAgenda({ plan, agenda, stats }: DailyAgendaProps) {
                         type="button"
                         disabled={isPending}
                         onClick={() => handleRescheduleTomorrow(task.id)}
-                        className="text-xs text-neutral-500 hover:text-neutral-300 px-2 py-1 rounded hover:bg-neutral-800 transition"
+                        className="text-xs text-neutral-500 hover:text-neutral-300 px-2 py-1 rounded hover:bg-neutral-800 transition disabled:opacity-50"
                         title="Reschedule to tomorrow"
                       >
-                        Defer →
+                        {isPending && busyTaskId === task.id && busyAction === "defer" ? (
+                          <ButtonLoader size="xs" label="Deferring..." />
+                        ) : (
+                          "Defer →"
+                        )}
                       </button>
                     )}
                   </div>

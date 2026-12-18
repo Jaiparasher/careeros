@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { ButtonLoader } from "@/components/ui/loading";
 import {
   ArrowLeft,
   Clock,
@@ -27,7 +29,9 @@ interface QuestionAnswerFormProps {
 }
 
 export function QuestionAnswerForm({ question }: QuestionAnswerFormProps) {
+  const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const submitLockRef = useRef(false);
 
   const [status, setStatus] = useState(question.status);
   const [confidence, setConfidence] = useState<number>(question.confidence_score || 3);
@@ -57,27 +61,39 @@ export function QuestionAnswerForm({ question }: QuestionAnswerFormProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setFeedback(null);
 
     startTransition(async () => {
-      const res = await recordQuestionAnswerAction({
-        questionId: question.id,
-        status,
-        confidenceScore: confidence,
-        answerNotes: answerNotes.trim() ? answerNotes.trim() : null,
-        nextRevisionDays: nextRevisionDays || null,
-      });
-
-      if (res.success) {
-        setFeedback({
-          type: "success",
-          message: "Progress recorded successfully! Revision date and confidence updated.",
+      try {
+        const res = await recordQuestionAnswerAction({
+          questionId: question.id,
+          status,
+          confidenceScore: confidence,
+          answerNotes: answerNotes.trim() ? answerNotes.trim() : null,
+          nextRevisionDays: nextRevisionDays || null,
         });
-      } else {
+
+        if (res.success) {
+          setFeedback({
+            type: "success",
+            message: "Progress recorded successfully! Revision date and confidence updated.",
+          });
+          router.refresh();
+        } else {
+          setFeedback({
+            type: "error",
+            message: res.error || "Failed to record answer progress.",
+          });
+        }
+      } catch (err: unknown) {
         setFeedback({
           type: "error",
-          message: res.error || "Failed to record answer progress.",
+          message: err instanceof Error ? err.message : "Failed to record answer progress.",
         });
+      } finally {
+        submitLockRef.current = false;
       }
     });
   };
@@ -296,6 +312,8 @@ export function QuestionAnswerForm({ question }: QuestionAnswerFormProps) {
                   key={star}
                   type="button"
                   onClick={() => setConfidence(star)}
+                  aria-label={`Rate confidence ${star} out of 5`}
+                  aria-pressed={star <= confidence}
                   className="p-1 text-neutral-600 hover:text-amber-400 transition"
                 >
                   <Star
@@ -377,8 +395,14 @@ export function QuestionAnswerForm({ question }: QuestionAnswerFormProps) {
             disabled={isPending}
             className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-5 py-2 inline-flex items-center gap-1.5"
           >
-            <Save className="h-3.5 w-3.5" />
-            {isPending ? "Saving..." : "Save Assessment"}
+            {isPending ? (
+              <ButtonLoader label="Saving..." />
+            ) : (
+              <>
+                <Save className="h-3.5 w-3.5" />
+                Save Assessment
+              </>
+            )}
           </Button>
         </div>
       </form>

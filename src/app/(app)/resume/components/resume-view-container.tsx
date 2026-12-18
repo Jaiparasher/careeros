@@ -1,15 +1,27 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ResumeRow, JobDescriptionRow } from "@/features/resumes/schema";
+import { type AiResumeJdAnalysisReport } from "@/features/resumes/ai-analyzer-schema";
+import { CardSkeleton } from "@/components/ui/loading";
 import { ResumeVersionCard } from "./resume-version-card";
 import { ResumeUploadModal } from "./resume-upload-modal";
-import { JdManager } from "./jd-manager";
-import { JdAnalysisView } from "./jd-analysis-view";
-import { AiAnalysisTab } from "./ai-analysis-tab";
 import { FileText, FileCode, Sparkles, UploadCloud, Wand2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+
+const JdManager = dynamic(() => import("./jd-manager").then((m) => m.JdManager), {
+  loading: () => <CardSkeleton lines={4} />,
+});
+const JdAnalysisView = dynamic(
+  () => import("./jd-analysis-view").then((m) => m.JdAnalysisView),
+  { loading: () => <CardSkeleton lines={5} /> }
+);
+const AiAnalysisTab = dynamic(
+  () => import("./ai-analysis-tab").then((m) => m.AiAnalysisTab),
+  { loading: () => <CardSkeleton lines={5} /> }
+);
 
 interface ApplicationOption {
   id: string;
@@ -21,12 +33,14 @@ interface ResumeViewContainerProps {
   resumes: ResumeRow[];
   jobDescriptions: JobDescriptionRow[];
   applications: ApplicationOption[];
+  initialAnalyses?: AiResumeJdAnalysisReport[];
 }
 
 export function ResumeViewContainer({
   resumes,
   jobDescriptions,
   applications,
+  initialAnalyses,
 }: ResumeViewContainerProps) {
   const [activeTab, setActiveTab] = useState<
     "resumes" | "jds" | "analysis" | "ai-intelligence"
@@ -54,7 +68,7 @@ export function ResumeViewContainer({
     <div className="space-y-6">
       {/* Top Navigation Tabs */}
       <div className="flex items-center justify-between border-b border-neutral-800 pb-3 flex-wrap gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setActiveTab("resumes")}
             className={`flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition ${activeTab === "resumes"
@@ -193,6 +207,7 @@ export function ResumeViewContainer({
           applications={applications}
           initialResumeId={targetResumeId}
           initialJdId={targetJdId}
+          initialAnalyses={initialAnalyses}
         />
       )}
     </div>

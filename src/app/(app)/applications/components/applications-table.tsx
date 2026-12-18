@@ -1,13 +1,15 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ExternalLink,
   Clock,
   ArrowRight,
+  AlertCircle,
 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
 import { StageBadge } from "./stage-badge";
 import { changeApplicationStageAction } from "@/features/applications/actions";
 import {
@@ -22,13 +24,31 @@ interface ApplicationsTableProps {
 
 export function ApplicationsTable({ applications }: ApplicationsTableProps) {
   const [isPending, startTransition] = useTransition();
+  const [busyAppId, setBusyAppId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stageLockRef = useRef(false);
   const router = useRouter();
   const todayStr = new Date().toISOString().slice(0, 10);
 
   function handleStageChange(applicationId: string, newStage: ApplicationStage) {
+    if (stageLockRef.current) return;
+    stageLockRef.current = true;
+    setBusyAppId(applicationId);
+    setErrorMsg(null);
     startTransition(async () => {
-      await changeApplicationStageAction(applicationId, newStage);
-      router.refresh();
+      try {
+        const res = await changeApplicationStageAction(applicationId, newStage);
+        if (res && !res.success) {
+          setErrorMsg(res.error || "Failed to update application stage.");
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to update application stage.");
+      } finally {
+        stageLockRef.current = false;
+        setBusyAppId(null);
+      }
     });
   }
 
@@ -41,7 +61,17 @@ export function ApplicationsTable({ applications }: ApplicationsTableProps) {
   }
 
   return (
-    <div className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900/60 shadow-sm">
+    <div className="space-y-3">
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-xl border border-neutral-800 bg-neutral-900/60 shadow-sm">
       <table className="w-full text-left text-xs">
         <thead className="border-b border-neutral-800 bg-neutral-950/60 text-neutral-400 font-medium">
           <tr>
@@ -73,6 +103,7 @@ export function ApplicationsTable({ applications }: ApplicationsTableProps) {
                     <div>
                       <Link
                         href={`/applications/${app.id}`}
+                        prefetch={false}
                         className="font-semibold text-neutral-100 hover:text-emerald-400 transition"
                       >
                         {app.company}
@@ -149,13 +180,16 @@ export function ApplicationsTable({ applications }: ApplicationsTableProps) {
                 {/* Actions */}
                 <td className="py-3 px-4 text-right">
                   <div className="flex items-center justify-end gap-2">
+                    {isPending && busyAppId === app.id && (
+                      <InlineSpinner size="xs" className="text-emerald-400" label="Updating stage" />
+                    )}
                     <select
                       disabled={isPending}
                       value={app.stage}
                       onChange={(e) =>
                         handleStageChange(app.id, e.target.value as ApplicationStage)
                       }
-                      className="bg-neutral-950 border border-neutral-800 rounded px-2 py-1 text-[11px] text-neutral-300 focus:outline-none"
+                      className="bg-neutral-950 border border-neutral-800 rounded px-2 py-1 text-[11px] text-neutral-300 focus:outline-none disabled:opacity-60"
                     >
                       {Object.entries(stageLabels).map(([sKey, sLabel]) => (
                         <option key={sKey} value={sKey}>
@@ -166,6 +200,7 @@ export function ApplicationsTable({ applications }: ApplicationsTableProps) {
 
                     <Link
                       href={`/applications/${app.id}`}
+                      prefetch={false}
                       className="p-1 rounded text-neutral-400 hover:text-emerald-400 transition"
                       title="View Details"
                     >
@@ -178,6 +213,7 @@ export function ApplicationsTable({ applications }: ApplicationsTableProps) {
           })}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

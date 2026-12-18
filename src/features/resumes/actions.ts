@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import { ResumeService } from "./service";
 import {
   uploadResumeInputSchema,
@@ -25,10 +26,7 @@ export type ActionResult<T = unknown> = {
 export async function uploadResumeAction(formData: FormData): Promise<ActionResult<ResumeRow>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -80,10 +78,7 @@ export async function getResumeDownloadUrlAction(
 ): Promise<ActionResult<{ signedUrl: string; fileName: string }>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -105,10 +100,7 @@ export async function getResumeDownloadUrlAction(
 export async function setPrimaryResumeAction(resumeId: string): Promise<ActionResult<ResumeRow>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -139,10 +131,7 @@ export async function updateResumeTextAction(
     });
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -165,10 +154,7 @@ export async function updateResumeTextAction(
 export async function deleteResumeAction(resumeId: string): Promise<ActionResult<boolean>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -194,10 +180,7 @@ export async function createJobDescriptionAction(
   try {
     const validated = jobDescriptionInputSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -223,10 +206,7 @@ export async function updateJobDescriptionAction(
 ): Promise<ActionResult<JobDescriptionRow>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -249,10 +229,7 @@ export async function updateJobDescriptionAction(
 export async function deleteJobDescriptionAction(jdId: string): Promise<ActionResult<boolean>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -278,10 +255,7 @@ export async function analyzeResumeJdAction(
 ): Promise<ActionResult<ResumeJdAnalysis>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };

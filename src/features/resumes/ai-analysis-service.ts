@@ -10,7 +10,7 @@ import { getAllSkills } from "@/features/interview/taxonomy";
 import { aiRateLimiter, AiServiceError } from "@/features/ai";
 
 export class ResumeJdAnalysisService {
-  constructor(private supabase: SupabaseClient) {}
+  constructor(private supabase: SupabaseClient) { }
 
   /**
    * Executes AI-driven resume vs JD alignment analysis and persists report.
@@ -19,15 +19,26 @@ export class ResumeJdAnalysisService {
     userId: string,
     input: RunAiAnalysisInput
   ): Promise<AiResumeJdAnalysisReport> {
-    // 1. Verify and fetch resume
-    const { data: resume, error: resumeErr } = await this.supabase
-      .from("resumes")
-      .select("*")
-      .eq("id", input.resumeId)
-      .eq("user_id", userId)
-      .is("deleted_at", null)
-      .single();
+    // 1 & 2. Fetch resume and optional job description concurrently
+    const [resumeRes, jdRes] = await Promise.all([
+      this.supabase
+        .from("resumes")
+        .select("id, version_label, file_name, extracted_text, target_role")
+        .eq("id", input.resumeId)
+        .eq("user_id", userId)
+        .is("deleted_at", null)
+        .single(),
+      input.jobDescriptionId
+        ? this.supabase
+          .from("job_descriptions")
+          .select("id, company, role_title, raw_text, application_id")
+          .eq("id", input.jobDescriptionId)
+          .eq("user_id", userId)
+          .single()
+        : Promise.resolve({ data: null, error: null }),
+    ]);
 
+    const { data: resume, error: resumeErr } = resumeRes;
     if (resumeErr || !resume) {
       throw new Error("Resume not found or access denied.");
     }
@@ -38,7 +49,6 @@ export class ResumeJdAnalysisService {
       );
     }
 
-    // 2. Fetch or resolve Job Description
     let company = input.customCompany || "Target Company";
     let roleTitle = input.customRoleTitle || "Software Engineer";
     let jdText = input.customJdText || "";
@@ -46,13 +56,7 @@ export class ResumeJdAnalysisService {
     let effectiveAppId: string | null = input.applicationId || null;
 
     if (input.jobDescriptionId) {
-      const { data: jd, error: jdErr } = await this.supabase
-        .from("job_descriptions")
-        .select("*")
-        .eq("id", input.jobDescriptionId)
-        .eq("user_id", userId)
-        .single();
-
+      const { data: jd, error: jdErr } = jdRes;
       if (jdErr || !jd) {
         throw new Error("Job description not found or access denied.");
       }
@@ -182,9 +186,12 @@ export class ResumeJdAnalysisService {
   ): Promise<AiResumeJdAnalysisReport[]> {
     let query = this.supabase
       .from("resume_jd_analyses")
-      .select("*")
+      .select(
+        "id, resume_id, job_description_id, application_id, company_name, role_title, target_role, analysis_json, created_at"
+      )
       .eq("user_id", userId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(25);
 
     if (filters?.resumeId) {
       query = query.eq("resume_id", filters.resumeId);

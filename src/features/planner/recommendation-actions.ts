@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import { StudyRecommendationService } from "./recommendation-service";
 import {
   type RecommendationSessionResult,
@@ -31,10 +32,7 @@ export async function generateStudyRecommendationsAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };
@@ -55,10 +53,7 @@ export async function acceptStudyRecommendationAction(
 ): Promise<ActionResponse<StudyTaskItem>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };
@@ -90,10 +85,7 @@ export async function acceptAllStudyRecommendationsAction(
 ): Promise<ActionResponse<StudyTaskItem[]>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };

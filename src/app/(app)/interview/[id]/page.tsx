@@ -6,7 +6,6 @@ import { getRequestUser } from "@/lib/supabase/server";
 import { MockInterviewService } from "@/features/interview/mock-interview-service";
 import { InterviewWorkspace } from "../components/interview-workspace";
 import { InterviewResultsView } from "../components/interview-results-view";
-import { Button } from "@/components/ui/button";
 
 interface PageProps {
   params: Promise<{
@@ -80,15 +79,12 @@ export default async function MockInterviewSessionPage({ params }: PageProps) {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between pb-1">
-        <Link href="/interview">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-xs text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900 flex items-center gap-1.5"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Practice Setup
-          </Button>
+        <Link
+          href="/interview"
+          className="h-8 rounded-lg font-medium px-3 text-xs text-neutral-400 hover:text-neutral-100 hover:bg-neutral-900 inline-flex items-center gap-1.5 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Back to Practice Setup
         </Link>
       </div>
 

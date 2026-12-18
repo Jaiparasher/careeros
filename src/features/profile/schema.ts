@@ -56,3 +56,16 @@ export const profileFormSchema = z
   );
 
 export type ProfileFormInput = z.infer<typeof profileFormSchema>;
+
+export const DELETE_ACCOUNT_CONFIRMATION_TEXT = "DELETE" as const;
+
+export const deleteAccountSchema = z.object({
+  confirmation: z
+    .string()
+    .trim()
+    .refine((value) => value === DELETE_ACCOUNT_CONFIRMATION_TEXT, {
+      message: `Please type ${DELETE_ACCOUNT_CONFIRMATION_TEXT} to permanently delete your account.`,
+    }),
+});
+
+export type DeleteAccountInput = z.input<typeof deleteAccountSchema>;

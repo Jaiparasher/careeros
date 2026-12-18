@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Cpu, CheckCircle2, Save, Loader2 } from "lucide-react";
+import { ButtonLoader } from "@/components/ui/loading";
+import { Cpu, CheckCircle2, Save, AlertCircle } from "lucide-react";
 import { updateArchitectureAction } from "@/features/projects/actions";
 import type { ProjectRecord } from "@/features/projects/service";
 
@@ -15,6 +16,15 @@ interface ArchitectureTabProps {
 export function ArchitectureTab({ project }: ArchitectureTabProps) {
   const [isPending, startTransition] = useTransition();
   const [successMsg, setSuccessMsg] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const saveLockRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const existingDetails = (project.architecture_details || {}) as Record<string, string>;
 
@@ -31,13 +41,25 @@ export function ArchitectureTab({ project }: ArchitectureTabProps) {
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     setSuccessMsg(false);
+    setErrorMsg(null);
 
     startTransition(async () => {
-      const res = await updateArchitectureAction(project.id, formData);
-      if (res.success) {
-        setSuccessMsg(true);
-        setTimeout(() => setSuccessMsg(false), 3000);
+      try {
+        const res = await updateArchitectureAction(project.id, formData);
+        if (res.success) {
+          setSuccessMsg(true);
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = setTimeout(() => setSuccessMsg(false), 3000);
+        } else {
+          setErrorMsg(res.error || "Failed to save architecture notes.");
+        }
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to save architecture notes.");
+      } finally {
+        saveLockRef.current = false;
       }
     });
   }
@@ -56,6 +78,11 @@ export function ArchitectureTab({ project }: ArchitectureTabProps) {
         </div>
 
         <div className="flex items-center gap-2">
+          {errorMsg && (
+            <span className="text-xs text-rose-400 flex items-center gap-1" role="alert">
+              <AlertCircle className="h-3.5 w-3.5" /> {errorMsg}
+            </span>
+          )}
           {successMsg && (
             <span className="text-xs text-emerald-400 flex items-center gap-1">
               <CheckCircle2 className="h-3.5 w-3.5" /> Saved!
@@ -68,11 +95,13 @@ export function ArchitectureTab({ project }: ArchitectureTabProps) {
             className="bg-cyan-600 hover:bg-cyan-500 text-white text-xs gap-1.5"
           >
             {isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <ButtonLoader size="xs" label="Saving..." />
             ) : (
-              <Save className="h-3.5 w-3.5" />
+              <>
+                <Save className="h-3.5 w-3.5" />
+                Save Architecture Notes
+              </>
             )}
-            Save Architecture Notes
           </Button>
         </div>
       </div>

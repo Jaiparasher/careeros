@@ -1,8 +1,10 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { ExternalLink, ChevronLeft, ChevronRight, Code2 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { RecordAttemptModal } from "./record-attempt-modal";
@@ -70,6 +72,7 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [isNavigating, startTransition] = useTransition();
   const specReadySet = new Set(specReadyIds);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -77,7 +80,9 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
   function goToPage(newPage: number) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(newPage));
-    router.push(`${pathname}?${params.toString()}`);
+    startTransition(() => {
+      router.push(`${pathname}?${params.toString()}`);
+    });
   }
 
   if (questions.length === 0) {
@@ -140,6 +145,7 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
                       />
                       <Link
                         href={`/dsa/${q.id}`}
+                        prefetch={false}
                         className="font-medium text-neutral-100 hover:text-white hover:underline"
                       >
                         {q.title}
@@ -160,6 +166,7 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
                           rel="noopener noreferrer"
                           className="text-neutral-500 hover:text-neutral-300"
                           title="Open on LeetCode"
+                          aria-label={`Open ${q.title} on LeetCode`}
                         >
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
@@ -223,6 +230,7 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
                   <span className="text-xs text-neutral-500 font-mono shrink-0">{rowNum}.</span>
                   <Link
                     href={`/dsa/${q.id}`}
+                    prefetch={false}
                     className="font-medium text-neutral-100 hover:underline truncate"
                   >
                     {q.title}
@@ -238,6 +246,8 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-neutral-500 hover:text-neutral-300 shrink-0"
+                      title="Open on LeetCode"
+                      aria-label={`Open ${q.title} on LeetCode`}
                     >
                       <ExternalLink className="h-3.5 w-3.5" />
                     </a>
@@ -271,22 +281,25 @@ export function DSATable({ questions, total, page, specReadyIds = [] }: DSATable
       {/* Pagination */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between pt-2">
-          <span className="text-xs text-neutral-500">
-            Page {page} of {totalPages} &bull; {total} questions
+          <span className="text-xs text-neutral-500 inline-flex items-center gap-2">
+            <span>
+              Page {page} of {totalPages} &bull; {total} questions
+            </span>
+            {isNavigating && <InlineSpinner size="xs" className="text-blue-400" />}
           </span>
           <div className="flex gap-1">
             <button
               onClick={() => goToPage(page - 1)}
-              disabled={page <= 1}
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              disabled={page <= 1 || isNavigating}
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               Prev
             </button>
             <button
               onClick={() => goToPage(page + 1)}
-              disabled={page >= totalPages}
-              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              disabled={page >= totalPages || isNavigating}
+              className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               Next
               <ChevronRight className="h-3.5 w-3.5" />

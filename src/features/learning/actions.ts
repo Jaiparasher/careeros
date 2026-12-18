@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import {
   updateModuleProgressSchema,
   updateTopicAssessmentSchema,
@@ -29,10 +30,7 @@ export async function updateModuleProgressAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };
@@ -60,10 +58,7 @@ export async function updateTopicAssessmentAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };
@@ -84,10 +79,7 @@ export async function updateTopicAssessmentAction(
 export async function seedDefaultTopicsAction(): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };
@@ -108,10 +100,7 @@ export async function seedDefaultTopicsAction(): Promise<ActionResult> {
 export async function seedCourseModulesAction(): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized. Please sign in." };

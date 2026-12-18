@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,7 +16,9 @@ import {
   Building2,
   Mail,
   Wand2,
+  AlertCircle,
 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -63,13 +65,28 @@ export function ApplicationDetail({
 }: ApplicationDetailProps) {
   const [activeTab, setActiveTab] = useState<"overview" | "rounds" | "timeline">("overview");
   const [isTemplatesOpen, setIsTemplatesOpen] = useState(false);
+  const [stageError, setStageError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const stageLockRef = useRef(false);
   const router = useRouter();
 
   function handleStageChange(newStage: ApplicationStage) {
+    if (stageLockRef.current) return;
+    stageLockRef.current = true;
+    setStageError(null);
     startTransition(async () => {
-      await changeApplicationStageAction(application.id, newStage);
-      router.refresh();
+      try {
+        const res = await changeApplicationStageAction(application.id, newStage);
+        if (res && !res.success) {
+          setStageError(res.error || "Failed to update application stage.");
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setStageError(err instanceof Error ? err.message : "Failed to update application stage.");
+      } finally {
+        stageLockRef.current = false;
+      }
     });
   }
 
@@ -165,11 +182,14 @@ export function ApplicationDetail({
         <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-center">
           <div className="flex items-center gap-1.5 bg-neutral-950 p-1 rounded-lg border border-neutral-800">
             <span className="text-[11px] text-neutral-400 pl-1.5 font-medium">Stage:</span>
+            {isPending && (
+              <InlineSpinner size="xs" className="text-emerald-400" label="Updating stage" />
+            )}
             <select
               disabled={isPending}
               value={application.stage}
               onChange={(e) => handleStageChange(e.target.value as ApplicationStage)}
-              className="bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="bg-neutral-900 border border-neutral-800 rounded px-2 py-1 text-xs text-neutral-200 focus:outline-none focus:ring-1 focus:ring-emerald-500 disabled:opacity-60"
             >
               {Object.entries(stageLabels).map(([key, label]) => (
                 <option key={key} value={key}>
@@ -181,6 +201,7 @@ export function ApplicationDetail({
 
           <Link
             href={`/resume/optimizer?appId=${application.id}`}
+            prefetch={false}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50 hover:text-emerald-200 transition"
           >
             <Wand2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -200,6 +221,16 @@ export function ApplicationDetail({
           <EditApplicationModal application={application} />
         </div>
       </div>
+
+      {stageError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{stageError}</span>
+        </div>
+      )}
 
       {/* Tabs */}
       <div className="flex border-b border-neutral-800 gap-1 text-xs">

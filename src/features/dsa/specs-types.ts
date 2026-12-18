@@ -7,6 +7,35 @@ export const SUPPORTED_CODE_LANGUAGES = [
 
 export type SupportedCodeLanguage = (typeof SUPPORTED_CODE_LANGUAGES)[number]
 
+export const DEFAULT_GENERIC_STARTER_CODE: Record<SupportedCodeLanguage, string> = {
+  Java: `import java.util.*;
+
+class Solution {
+    public static void main(String[] args) {
+        // Implement and trace your Java solution here
+    }
+}`,
+  'C++': `#include <iostream>
+#include <vector>
+using namespace std;
+
+int main() {
+    // Implement and trace your C++ solution here
+    return 0;
+}`,
+  Python: `def solve():
+    # Implement and trace your Python solution here
+    pass
+
+if __name__ == "__main__":
+    solve()`,
+  JavaScript: `function solve() {
+  // Implement and trace your JavaScript solution here
+}
+
+solve();`,
+}
+
 export interface ProblemExample {
   input: string
   output: string
@@ -57,19 +86,21 @@ export interface DSAProblemSpec {
   optimalTimeComplexity: string
   optimalSpaceComplexity: string
   starterCode: Record<SupportedCodeLanguage, string>
-  driverCode: Record<SupportedCodeLanguage, string>
+  driverCode?: Record<SupportedCodeLanguage, string>
   sampleTests: ProblemTestCase[]
   timeLimitMs: number
   memoryLimitKb: number
 }
 
 export interface InternalDSAProblemSpec extends DSAProblemSpec {
+  driverCode: Record<SupportedCodeLanguage, string>
   hiddenTests: HiddenTestCase[]
 }
 
-/** Public-facing projection stripped of hidden test cases for client/RSC rendering. */
+/** Public-facing projection stripped of hidden test cases and execution drivers for client/RSC rendering. */
 export function toPublicProblemSpec(spec: InternalDSAProblemSpec): DSAProblemSpec {
-  const { hiddenTests: _hidden, ...publicSpec } = spec
+  const { hiddenTests: _hidden, driverCode: _driver, ...publicSpec } = spec
   void _hidden
+  void _driver
   return publicSpec
 }

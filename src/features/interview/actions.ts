@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import { recordQuestionAnswerSchema, type RecordQuestionAnswerInput } from "./schema";
 import { recordQuestionAnswer, seedQuestionBankIfEmpty } from "./service";
 
@@ -9,10 +10,7 @@ export async function recordQuestionAnswerAction(input: RecordQuestionAnswerInpu
   try {
     const validated = recordQuestionAnswerSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized" };
@@ -35,10 +33,7 @@ export async function recordQuestionAnswerAction(input: RecordQuestionAnswerInpu
 export async function seedQuestionBankAction() {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized" };

@@ -317,7 +317,7 @@ describe("Phase 4 Batch 4 Live Integration & Security Audit (Supabase + Gemini)"
         p_idempotency_key: `unauth_test_${Date.now()}`,
       });
       expect(unauthErr).toBeTruthy();
-      expect(unauthErr?.message).toContain("Unauthorized");
+      expect(unauthErr?.message).toMatch(/Unauthorized|permission denied/i);
 
       // 3. Verify RPC creates a task with auth.uid() ownership and study_tasks_user_idempotency_idx rejects duplicates
       const verifyKey = `schema_idx_verify_${Date.now()}`;

@@ -338,56 +338,71 @@ export async function executeAndGradeDsaCode(params: {
   let persistenceWarning: string | undefined
 
   let linkedAttemptId: string | null = null
+  let nextRevisionPlan: { interval: number; scheduledFor: string; notes: string } | null = null
 
   if (mode === 'submit' && execResult.verdict === 'accepted') {
     const outcome = hintUsed ? 'solved_with_hint' : 'solved_independently'
     const nowIso = new Date().toISOString()
+    const newStatus = getRevisionStatus(outcome)
 
-    const { data: attemptData, error: attemptErr } = await supabase
-      .from('dsa_attempts')
-      .insert({
-        user_id: userId,
-        question_id: questionId,
-        attempted_at: nowIso,
-        outcome,
-        hint_used: hintUsed,
-        code_language: language,
-        time_complexity: spec?.optimalTimeComplexity ?? null,
-        space_complexity: spec?.optimalSpaceComplexity ?? null,
-        approach_notes: `Passed all ${execResult.totalCount} automated test cases (${execResult.runtimeMs ?? 0}ms) in ${language}.`,
-      })
-      .select('id')
-      .single()
+    // Wave 1: insert attempt, update question status, and inspect pending revision concurrently
+    const [attemptRes, , existingRevRes] = await Promise.all([
+      supabase
+        .from('dsa_attempts')
+        .insert({
+          user_id: userId,
+          question_id: questionId,
+          attempted_at: nowIso,
+          outcome,
+          hint_used: hintUsed,
+          code_language: language,
+          time_complexity: spec?.optimalTimeComplexity ?? null,
+          space_complexity: spec?.optimalSpaceComplexity ?? null,
+          approach_notes: `Passed all ${execResult.totalCount} automated test cases (${execResult.runtimeMs ?? 0}ms) in ${language}.`,
+        })
+        .select('id')
+        .single(),
+      supabase
+        .from('dsa_questions')
+        .update({
+          status: newStatus,
+          last_submitted_at: nowIso,
+        })
+        .eq('id', questionId)
+        .eq('user_id', userId),
+      supabase
+        .from('revision_schedules')
+        .select('interval_days')
+        .eq('question_id', questionId)
+        .eq('user_id', userId)
+        .eq('status', 'pending')
+        .maybeSingle(),
+    ])
 
-    if (!attemptErr && attemptData?.id) {
-      linkedAttemptId = String(attemptData.id)
+    if (!attemptRes.error && attemptRes.data?.id) {
+      linkedAttemptId = String(attemptRes.data.id)
     }
 
-    const newStatus = getRevisionStatus(outcome)
-    await supabase
-      .from('dsa_questions')
-      .update({
-        status: newStatus,
-        last_submitted_at: nowIso,
-      })
-      .eq('id', questionId)
-      .eq('user_id', userId)
-
-    // Advance spaced-repetition schedule cleanly
-    const { data: existingRev } = await supabase
-      .from('revision_schedules')
-      .select('interval_days')
-      .eq('question_id', questionId)
-      .eq('user_id', userId)
-      .eq('status', 'pending')
-      .maybeSingle()
-
-    const currentInterval = (existingRev?.interval_days as number | undefined) ?? null
+    const currentInterval = (existingRevRes.data?.interval_days as number | undefined) ?? null
     const nextInterval = getNextRevisionIntervalDays(currentInterval, outcome)
     if (nextInterval !== null) {
       const scheduledFor = getNextRevisionDate(new Date(), nextInterval)
         .toISOString()
         .slice(0, 10)
+      nextRevisionPlan = {
+        interval: nextInterval,
+        scheduledFor,
+        notes: `Auto-scheduled after accepted ${language} submission`,
+      }
+      revisionScheduledFor = scheduledFor
+    }
+  } else if (mode === 'submit' && question.status === 'not_started') {
+    // Run attempted status update concurrently with submission persistence below
+    nextRevisionPlan = null
+  }
+
+  const persistRevisionUpdate = async () => {
+    if (nextRevisionPlan) {
       await supabase
         .from('revision_schedules')
         .update({ status: 'rescheduled' })
@@ -398,40 +413,43 @@ export async function executeAndGradeDsaCode(params: {
       await supabase.from('revision_schedules').insert({
         user_id: userId,
         question_id: questionId,
-        scheduled_for: scheduledFor,
-        interval_days: nextInterval,
+        scheduled_for: nextRevisionPlan.scheduledFor,
+        interval_days: nextRevisionPlan.interval,
         status: 'pending',
-        notes: `Auto-scheduled after accepted ${language} submission`,
+        notes: nextRevisionPlan.notes,
       })
-      revisionScheduledFor = scheduledFor
+    } else if (mode === 'submit' && execResult.verdict !== 'accepted' && question.status === 'not_started') {
+      await supabase
+        .from('dsa_questions')
+        .update({ status: 'attempted' })
+        .eq('id', questionId)
+        .eq('user_id', userId)
     }
-  } else if (mode === 'submit' && question.status === 'not_started') {
-    await supabase
-      .from('dsa_questions')
-      .update({ status: 'attempted' })
-      .eq('id', questionId)
-      .eq('user_id', userId)
   }
 
   try {
-    const { data: subRow, error: subErr } = await supabase
-      .from('dsa_submissions')
-      .insert({
-        user_id: userId,
-        question_id: questionId,
-        attempt_id: linkedAttemptId,
-        language,
-        source_code: userCode,
-        submission_type: mode,
-        verdict: execResult.verdict,
-        passed_count: execResult.passedCount,
-        total_count: execResult.totalCount,
-        runtime_ms: execResult.runtimeMs,
-        stderr_excerpt: execResult.stderrExcerpt,
-        failed_case_index: execResult.failedCaseIndex,
-      })
-      .select('id')
-      .single()
+    const [, subResult] = await Promise.all([
+      persistRevisionUpdate(),
+      supabase
+        .from('dsa_submissions')
+        .insert({
+          user_id: userId,
+          question_id: questionId,
+          attempt_id: linkedAttemptId,
+          language,
+          source_code: userCode,
+          submission_type: mode,
+          verdict: execResult.verdict,
+          passed_count: execResult.passedCount,
+          total_count: execResult.totalCount,
+          runtime_ms: execResult.runtimeMs,
+          stderr_excerpt: execResult.stderrExcerpt,
+          failed_case_index: execResult.failedCaseIndex,
+        })
+        .select('id')
+        .single(),
+    ])
+    const { data: subRow, error: subErr } = subResult
 
     if (subErr) {
       if (isMissingSubmissionTableError(subErr)) {

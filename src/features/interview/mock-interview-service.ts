@@ -155,7 +155,9 @@ export class MockInterviewService {
   ): Promise<Array<Record<string, unknown>>> {
     let query = this.supabase
       .from("interview_question_bank")
-      .select("*")
+      .select(
+        "id, skill_category, skill_name, topic, question_title, question_prompt, expected_answer_points, sample_answer, difficulty, estimated_minutes, follow_up_questions, question_type"
+      )
       .eq("user_id", userId)
       .eq("is_active", true);
 
@@ -188,7 +190,9 @@ export class MockInterviewService {
   private async fetchFallbackBankPool(userId: string): Promise<Array<Record<string, unknown>>> {
     const { data: fallbackPool, error: fallbackError } = await this.supabase
       .from("interview_question_bank")
-      .select("*")
+      .select(
+        "id, skill_category, skill_name, topic, question_title, question_prompt, expected_answer_points, sample_answer, difficulty, estimated_minutes, follow_up_questions, question_type"
+      )
       .eq("user_id", userId)
       .eq("is_active", true)
       .limit(50);
@@ -408,23 +412,24 @@ export class MockInterviewService {
     userId: string,
     sessionId: string
   ): Promise<MockInterviewSession | null> {
-    const { data: session, error } = await this.supabase
-      .from("interview_sessions")
-      .select("*")
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .single();
+    const [{ data: session, error }, { data: questions }] = await Promise.all([
+      this.supabase
+        .from("interview_sessions")
+        .select("*")
+        .eq("id", sessionId)
+        .eq("user_id", userId)
+        .single(),
+      this.supabase
+        .from("interview_questions")
+        .select("*")
+        .eq("session_id", sessionId)
+        .eq("user_id", userId)
+        .order("sequence_number", { ascending: true }),
+    ]);
 
     if (error || !session) {
       return null;
     }
-
-    const { data: questions } = await this.supabase
-      .from("interview_questions")
-      .select("*")
-      .eq("session_id", sessionId)
-      .eq("user_id", userId)
-      .order("sequence_number", { ascending: true });
 
     return {
       ...session,
@@ -437,7 +442,8 @@ export class MockInterviewService {
       .from("interview_sessions")
       .select("*")
       .eq("user_id", userId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(50);
 
     if (error || !sessions) {
       return [];
@@ -473,24 +479,26 @@ export class MockInterviewService {
     userId: string,
     input: SaveDraftAnswerInput
   ): Promise<MockInterviewQuestion> {
-    const { data: qRecord, error: qErr } = await this.supabase
-      .from("interview_questions")
-      .select("id, user_id, session_id, evaluation_status")
-      .eq("id", input.questionId)
-      .eq("session_id", input.sessionId)
-      .eq("user_id", userId)
-      .single();
+    const [{ data: qRecord, error: qErr }, { data: session, error: sErr }] =
+      await Promise.all([
+        this.supabase
+          .from("interview_questions")
+          .select("id, user_id, session_id, evaluation_status")
+          .eq("id", input.questionId)
+          .eq("session_id", input.sessionId)
+          .eq("user_id", userId)
+          .single(),
+        this.supabase
+          .from("interview_sessions")
+          .select("id, status")
+          .eq("id", input.sessionId)
+          .eq("user_id", userId)
+          .single(),
+      ]);
 
     if (qErr || !qRecord) {
       throw new Error("Interview question not found or access denied.");
     }
-
-    const { data: session, error: sErr } = await this.supabase
-      .from("interview_sessions")
-      .select("id, status")
-      .eq("id", input.sessionId)
-      .eq("user_id", userId)
-      .single();
 
     if (sErr || !session) {
       throw new Error("Interview session not found.");
@@ -536,26 +544,27 @@ export class MockInterviewService {
     const isRetry = Boolean(options?.isRetry);
     const shouldDeferFinalize = Boolean(options?.deferFinalize ?? deferFinalize);
 
-    // 1. Fetch question
-    const { data: qRecord, error: qErr } = await this.supabase
-      .from("interview_questions")
-      .select("*")
-      .eq("id", questionId)
-      .eq("session_id", sessionId)
-      .eq("user_id", userId)
-      .single();
+    // 1 & 2. Fetch question and session concurrently
+    const [{ data: qRecord, error: qErr }, { data: session, error: sErr }] =
+      await Promise.all([
+        this.supabase
+          .from("interview_questions")
+          .select("*")
+          .eq("id", questionId)
+          .eq("session_id", sessionId)
+          .eq("user_id", userId)
+          .single(),
+        this.supabase
+          .from("interview_sessions")
+          .select("*")
+          .eq("id", sessionId)
+          .eq("user_id", userId)
+          .single(),
+      ]);
 
     if (qErr || !qRecord) {
       throw new Error("Interview question not found or access denied.");
     }
-
-    // 2. Fetch session
-    const { data: session, error: sErr } = await this.supabase
-      .from("interview_sessions")
-      .select("*")
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .single();
 
     if (sErr || !session) {
       throw new Error("Interview session not found.");
@@ -872,12 +881,22 @@ export class MockInterviewService {
       );
     }
 
-    const { data: session, error: sErr } = await this.supabase
-      .from("interview_sessions")
-      .select("id, status, category")
-      .eq("id", input.sessionId)
-      .eq("user_id", userId)
-      .single();
+    const [{ data: session, error: sErr }, { data: qRecord, error: qErr }] =
+      await Promise.all([
+        this.supabase
+          .from("interview_sessions")
+          .select("id, status, category")
+          .eq("id", input.sessionId)
+          .eq("user_id", userId)
+          .single(),
+        this.supabase
+          .from("interview_questions")
+          .select("*")
+          .eq("id", input.questionId)
+          .eq("session_id", input.sessionId)
+          .eq("user_id", userId)
+          .single(),
+      ]);
 
     if (sErr || !session) {
       throw new Error("Interview session not found.");
@@ -886,14 +905,6 @@ export class MockInterviewService {
     if (session.status === "completed" || session.status === "abandoned") {
       throw new Error("Cannot submit a follow-up to a completed or abandoned interview session.");
     }
-
-    const { data: qRecord, error: qErr } = await this.supabase
-      .from("interview_questions")
-      .select("*")
-      .eq("id", input.questionId)
-      .eq("session_id", input.sessionId)
-      .eq("user_id", userId)
-      .single();
 
     if (qErr || !qRecord) {
       throw new Error("Interview question not found or access denied.");
@@ -967,13 +978,23 @@ export class MockInterviewService {
       );
     }
 
-    // 2. Guard against retry on completed or abandoned session (M-02)
-    const { data: session, error: sErr } = await this.supabase
-      .from("interview_sessions")
-      .select("id, status")
-      .eq("id", sessionId)
-      .eq("user_id", userId)
-      .single();
+    // 2 & 3. Fetch session and question concurrently (M-02)
+    const [{ data: session, error: sErr }, { data: qRecord, error: qErr }] =
+      await Promise.all([
+        this.supabase
+          .from("interview_sessions")
+          .select("id, status")
+          .eq("id", sessionId)
+          .eq("user_id", userId)
+          .single(),
+        this.supabase
+          .from("interview_questions")
+          .select("*")
+          .eq("id", questionId)
+          .eq("session_id", sessionId)
+          .eq("user_id", userId)
+          .single(),
+      ]);
 
     if (sErr || !session) {
       throw new Error("Interview session not found.");
@@ -982,15 +1003,6 @@ export class MockInterviewService {
     if (session.status === "completed" || session.status === "abandoned") {
       throw new Error("Cannot retry evaluation on a completed or abandoned interview session.");
     }
-
-    // 3. Fetch and guard question record (M-02)
-    const { data: qRecord, error: qErr } = await this.supabase
-      .from("interview_questions")
-      .select("*")
-      .eq("id", questionId)
-      .eq("session_id", sessionId)
-      .eq("user_id", userId)
-      .single();
 
     if (qErr || !qRecord || !qRecord.user_answer) {
       throw new Error("No submitted answer found to retry.");
@@ -1036,7 +1048,7 @@ export class MockInterviewService {
     );
 
     if (allCompleted && session.status !== "completed") {
-      return this.finalizeInterview(userId, sessionId);
+      return this.finalizeInterview(userId, sessionId, session);
     }
 
     return session;
@@ -1044,9 +1056,10 @@ export class MockInterviewService {
 
   async finalizeInterview(
     userId: string,
-    sessionId: string
+    sessionId: string,
+    preloadedSession?: MockInterviewSession
   ): Promise<MockInterviewSession> {
-    const session = await this.getSession(userId, sessionId);
+    const session = preloadedSession ?? (await this.getSession(userId, sessionId));
     if (!session || !session.questions) {
       throw new Error("Session not found.");
     }

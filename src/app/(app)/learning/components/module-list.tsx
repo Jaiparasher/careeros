@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ButtonLoader } from "@/components/ui/loading";
 import { CheckCircle2, Clock, BookOpen, AlertCircle, Save } from "lucide-react";
 import { updateModuleProgressAction } from "@/features/learning/actions";
 import type { LearningModule } from "@/features/learning/service";
@@ -23,6 +24,7 @@ export function ModuleList({ initialModules }: ModuleListProps) {
   const [editNotes, setEditNotes] = useState<string>("");
   const [isPending, startTransition] = useTransition();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const saveLockRef = useRef(false);
 
   useEffect(() => {
     setModules(initialModules);
@@ -41,28 +43,36 @@ export function ModuleList({ initialModules }: ModuleListProps) {
   }
 
   function handleSave(moduleId: string) {
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     startTransition(async () => {
       setErrorMsg(null);
-      const res = await updateModuleProgressAction({
-        moduleId,
-        completionPercent: editPercent,
-        notes: editNotes || null,
-      });
+      try {
+        const res = await updateModuleProgressAction({
+          moduleId,
+          completionPercent: editPercent,
+          notes: editNotes || null,
+        });
 
-      if (!res.success) {
-        setErrorMsg(res.error);
-        return;
+        if (!res.success) {
+          setErrorMsg(res.error);
+          return;
+        }
+
+        setModules((prev) =>
+          prev.map((m) =>
+            m.id === moduleId
+              ? { ...m, completion_percent: editPercent, notes: editNotes || null }
+              : m
+          )
+        );
+        setEditingId(null);
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to save module progress.");
+      } finally {
+        saveLockRef.current = false;
       }
-
-      setModules((prev) =>
-        prev.map((m) =>
-          m.id === moduleId
-            ? { ...m, completion_percent: editPercent, notes: editNotes || null }
-            : m
-        )
-      );
-      setEditingId(null);
-      router.refresh();
     });
   }
 
@@ -232,6 +242,7 @@ export function ModuleList({ initialModules }: ModuleListProps) {
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={isPending}
                         onClick={() => handleStartEdit(m)}
                         className="text-xs text-neutral-400 hover:text-neutral-100 h-7 px-2"
                       >
@@ -246,7 +257,13 @@ export function ModuleList({ initialModules }: ModuleListProps) {
                         disabled={isPending}
                         className="bg-amber-600 hover:bg-amber-500 text-neutral-900 font-semibold h-7 text-xs flex items-center gap-1"
                       >
-                        <Save className="h-3 w-3" /> Save
+                        {isPending ? (
+                          <ButtonLoader size="xs" label="Saving..." />
+                        ) : (
+                          <>
+                            <Save className="h-3 w-3" /> Save
+                          </>
+                        )}
                       </Button>
                       <Button
                         variant="ghost"

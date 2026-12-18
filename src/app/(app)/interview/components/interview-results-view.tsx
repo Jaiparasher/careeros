@@ -1,5 +1,3 @@
-"use client";
-
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -10,7 +8,6 @@ import {
   MessageSquareText,
   TrendingUp,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -292,14 +289,11 @@ export function InterviewResultsView({ session }: Props) {
             <CheckCircle2 className="w-5 h-5 text-indigo-400" />
             Detailed Question Breakdown
           </h2>
-          <Link href="/interview">
-            <Button
-              size="sm"
-              variant="outline"
-              className="text-xs border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
-            >
-              Start Another Practice Session
-            </Button>
+          <Link
+            href="/interview"
+            className="inline-flex items-center justify-center rounded-lg font-medium transition-colors border h-8 px-3 text-xs border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+          >
+            Start Another Practice Session
           </Link>
         </div>
 
@@ -498,18 +492,17 @@ export function InterviewResultsView({ session }: Props) {
 
       {/* Bottom CTA */}
       <div className="flex flex-wrap items-center justify-center gap-4 pt-4 pb-8">
-        <Link href="/interview">
-          <Button className="bg-indigo-600 hover:bg-indigo-500 text-white font-medium px-6">
-            Configure New Practice Session
-          </Button>
+        <Link
+          href="/interview"
+          className="inline-flex items-center justify-center rounded-lg font-medium transition-colors h-10 py-2 text-sm bg-indigo-600 hover:bg-indigo-500 text-white px-6"
+        >
+          Configure New Practice Session
         </Link>
-        <Link href="/interview-questions">
-          <Button
-            variant="outline"
-            className="border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
-          >
-            Browse Question Bank
-          </Button>
+        <Link
+          href="/interview-questions"
+          className="inline-flex items-center justify-center rounded-lg font-medium transition-colors h-10 px-4 py-2 text-sm border border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+        >
+          Browse Question Bank
         </Link>
       </div>
     </div>

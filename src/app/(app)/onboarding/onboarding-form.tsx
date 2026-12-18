@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLoader } from "@/components/ui/loading";
 import { CheckCircle2, Clock, BookOpen, Target, ArrowRight } from "lucide-react";
 
 export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFormInput }) {
@@ -15,6 +16,7 @@ export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFo
   const [targetRoleInput, setTargetRoleInput] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const submitLockRef = React.useRef(false);
 
   function handleAddRole() {
     if (!targetRoleInput.trim()) return;
@@ -40,19 +42,28 @@ export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFo
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setError(null);
     setIsSubmitting(true);
 
+    let didRedirect = false;
     try {
       const result = await completeOnboardingAction(formData);
       if (result?.error) {
         setError(result.error);
       }
     } catch (err: unknown) {
-      if (err instanceof Error && err.message === "NEXT_REDIRECT") return;
+      if (err instanceof Error && err.message === "NEXT_REDIRECT") {
+        didRedirect = true;
+        return;
+      }
       setError(err instanceof Error ? err.message : "Failed to initialize profile.");
     } finally {
-      setIsSubmitting(false);
+      if (!didRedirect) {
+        submitLockRef.current = false;
+        setIsSubmitting(false);
+      }
     }
   }
 
@@ -141,8 +152,9 @@ export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFo
                   {role}
                   <button
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => handleRemoveRole(role)}
-                    className="hover:text-red-400 text-xs ml-1 cursor-pointer"
+                    className="hover:text-red-400 text-xs ml-1 cursor-pointer disabled:opacity-50"
                   >
                     ×
                   </button>
@@ -153,6 +165,7 @@ export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFo
               <Input
                 placeholder="Add another role (e.g. Backend Engineer)"
                 value={targetRoleInput}
+                disabled={isSubmitting}
                 onChange={(e) => setTargetRoleInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -162,7 +175,7 @@ export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFo
                 }}
                 className="border-neutral-700 bg-neutral-800 text-neutral-100 text-sm"
               />
-              <Button type="button" variant="secondary" onClick={handleAddRole}>
+              <Button type="button" variant="secondary" disabled={isSubmitting} onClick={handleAddRole}>
                 Add
               </Button>
             </div>
@@ -297,7 +310,7 @@ export function OnboardingForm({ initialDefaults }: { initialDefaults: ProfileFo
           className="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 flex items-center gap-2 font-semibold"
         >
           {isSubmitting ? (
-            "Initializing Workspace..."
+            <ButtonLoader label="Initializing Workspace..." />
           ) : (
             <>
               Confirm & Launch Workspace <ArrowRight className="h-4 w-4" />

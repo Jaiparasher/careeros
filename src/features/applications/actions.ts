@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import {
   createApplicationSchema,
   updateApplicationSchema,
@@ -38,10 +39,7 @@ export async function createApplicationAction(
   try {
     const validated = createApplicationSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -65,10 +63,7 @@ export async function updateApplicationAction(
   try {
     const validated = updateApplicationSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -94,10 +89,7 @@ export async function changeApplicationStageAction(
   try {
     const validated = stageChangeSchema.parse({ new_stage: newStage, notes });
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -127,10 +119,7 @@ export async function deleteApplicationAction(
 ): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -155,10 +144,7 @@ export async function checkDuplicateAction(
 ): Promise<ActionResult<{ hasDuplicate: boolean; duplicateApp?: JobApplicationRecord; reason?: string }>> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -189,10 +175,7 @@ export async function createInterviewRoundAction(
   try {
     const validated = createInterviewRoundSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -217,10 +200,7 @@ export async function updateInterviewRoundAction(
   try {
     const validated = updateInterviewRoundSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };
@@ -243,10 +223,7 @@ export async function deleteInterviewRoundAction(
 ): Promise<ActionResult> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authErr,
-    } = await supabase.auth.getUser();
+    const { user, error: authErr } = await verifySessionUser(supabase);
 
     if (authErr || !user) {
       return { success: false, error: "Unauthorized" };

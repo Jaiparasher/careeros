@@ -1,10 +1,12 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { InlineSpinner } from "@/components/ui/loading";
 import {
   Search,
   ChevronLeft,
@@ -33,6 +35,7 @@ export function QuestionList({
 }: QuestionListProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
 
   const currentCategory = searchParams.get("category") || "";
   const currentSkill = searchParams.get("skill") || "";
@@ -57,7 +60,9 @@ export function QuestionList({
     if (!("page" in updates)) {
       params.set("page", "1");
     }
-    router.push(`/interview-questions?${params.toString()}`);
+    startTransition(() => {
+      router.push(`/interview-questions?${params.toString()}`);
+    });
   }
 
   const availableSkills = currentCategory
@@ -89,6 +94,7 @@ export function QuestionList({
             <div className="flex items-center rounded-lg bg-neutral-950 p-1 border border-neutral-800 text-xs">
               <button
                 type="button"
+                disabled={isPending}
                 onClick={() => updateQuery({ mode: "skill" })}
                 className={`px-2.5 py-1 rounded transition ${
                   currentMode === "skill"
@@ -100,6 +106,7 @@ export function QuestionList({
               </button>
               <button
                 type="button"
+                disabled={isPending}
                 onClick={() => updateQuery({ mode: "topic" })}
                 className={`px-2.5 py-1 rounded transition ${
                   currentMode === "topic"
@@ -120,7 +127,8 @@ export function QuestionList({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => router.push("/interview-questions")}
+                disabled={isPending}
+                onClick={() => startTransition(() => router.push("/interview-questions"))}
                 className="text-xs text-neutral-400 hover:text-neutral-200"
               >
                 Clear
@@ -203,13 +211,16 @@ export function QuestionList({
 
       {/* Results Header */}
       <div className="flex items-center justify-between px-1 text-xs text-neutral-400">
-        <div>
-          Showing{" "}
-          <strong className="text-neutral-200">
-            {totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1} -{" "}
-            {Math.min(currentPage * pageSize, totalCount)}
-          </strong>{" "}
-          of <strong className="text-neutral-200">{totalCount}</strong> questions
+        <div className="inline-flex items-center gap-2">
+          {isPending && <InlineSpinner size="xs" className="text-cyan-400" label="Loading questions" />}
+          <span>
+            Showing{" "}
+            <strong className="text-neutral-200">
+              {totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1} -{" "}
+              {Math.min(currentPage * pageSize, totalCount)}
+            </strong>{" "}
+            of <strong className="text-neutral-200">{totalCount}</strong> questions
+          </span>
         </div>
         {totalPages > 1 && (
           <div className="flex items-center gap-1.5">
@@ -217,7 +228,7 @@ export function QuestionList({
             <Button
               variant="outline"
               size="sm"
-              disabled={currentPage <= 1}
+              disabled={isPending || currentPage <= 1}
               onClick={() => updateQuery({ page: String(currentPage - 1) })}
               className="h-7 w-7 p-0 border-neutral-800 text-neutral-300 disabled:opacity-40"
             >
@@ -226,7 +237,7 @@ export function QuestionList({
             <Button
               variant="outline"
               size="sm"
-              disabled={currentPage >= totalPages}
+              disabled={isPending || currentPage >= totalPages}
               onClick={() => updateQuery({ page: String(currentPage + 1) })}
               className="h-7 w-7 p-0 border-neutral-800 text-neutral-300 disabled:opacity-40"
             >
@@ -307,6 +318,7 @@ export function QuestionList({
                   <h3 className="text-sm sm:text-base font-semibold text-neutral-100 group">
                     <Link
                       href={`/interview-questions/${q.id}`}
+                      prefetch={false}
                       className="hover:text-cyan-400 transition"
                     >
                       {q.question_title}
@@ -339,6 +351,7 @@ export function QuestionList({
                 <div className="shrink-0 flex sm:flex-col items-center sm:items-end justify-between gap-2 border-t sm:border-t-0 border-neutral-800 pt-3 sm:pt-0">
                   <Link
                     href={`/interview-questions/${q.id}`}
+                    prefetch={false}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium transition"
                   >
                     Practice & Rubric <ArrowRight className="h-3 w-3" />
@@ -360,7 +373,7 @@ export function QuestionList({
             <Button
               variant="outline"
               size="sm"
-              disabled={currentPage <= 1}
+              disabled={isPending || currentPage <= 1}
               onClick={() => updateQuery({ page: String(currentPage - 1) })}
               className="border-neutral-800 text-neutral-300 text-xs disabled:opacity-40"
             >
@@ -369,7 +382,7 @@ export function QuestionList({
             <Button
               variant="outline"
               size="sm"
-              disabled={currentPage >= totalPages}
+              disabled={isPending || currentPage >= totalPages}
               onClick={() => updateQuery({ page: String(currentPage + 1) })}
               className="border-neutral-800 text-neutral-300 text-xs disabled:opacity-40"
             >

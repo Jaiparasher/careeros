@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -9,7 +9,9 @@ import {
   MapPin,
   Clock,
   ArrowRight,
+  AlertCircle,
 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { changeApplicationStageAction } from "@/features/applications/actions";
@@ -39,19 +41,47 @@ const kanbanColumns: { stage: ApplicationStage; label: string; color: string }[]
 
 export function ApplicationsKanban({ applications }: ApplicationsKanbanProps) {
   const [isPending, startTransition] = useTransition();
+  const [busyAppId, setBusyAppId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const stageLockRef = useRef(false);
   const router = useRouter();
 
   function handleStageChange(applicationId: string, newStage: ApplicationStage) {
+    if (stageLockRef.current) return;
+    stageLockRef.current = true;
+    setBusyAppId(applicationId);
+    setErrorMsg(null);
     startTransition(async () => {
-      await changeApplicationStageAction(applicationId, newStage);
-      router.refresh();
+      try {
+        const res = await changeApplicationStageAction(applicationId, newStage);
+        if (res && !res.success) {
+          setErrorMsg(res.error || "Failed to update application stage.");
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to update application stage.");
+      } finally {
+        stageLockRef.current = false;
+        setBusyAppId(null);
+      }
     });
   }
 
   const todayStr = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="flex gap-3 overflow-x-auto pb-6 pt-1 select-none min-h-[550px]">
+    <div className="space-y-3">
+      {errorMsg && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+      <div className="flex gap-3 overflow-x-auto pb-6 pt-1 select-none min-h-[550px]">
       {kanbanColumns.map(({ stage, label, color }) => {
         const columnApps = applications.filter((app) => app.stage === stage);
 
@@ -96,6 +126,7 @@ export function ApplicationsKanban({ applications }: ApplicationsKanbanProps) {
                           </span>
                           <Link
                             href={`/applications/${app.id}`}
+                            prefetch={false}
                             className="text-xs font-bold text-neutral-100 hover:text-emerald-400 transition truncate block"
                           >
                             {app.role_title}
@@ -161,23 +192,29 @@ export function ApplicationsKanban({ applications }: ApplicationsKanbanProps) {
 
                       {/* Quick stage mover */}
                       <div className="pt-2 border-t border-neutral-900 flex items-center justify-between">
-                        <select
-                          disabled={isPending}
-                          value={app.stage}
-                          onChange={(e) =>
-                            handleStageChange(app.id, e.target.value as ApplicationStage)
-                          }
-                          className="bg-neutral-900 border border-neutral-800 rounded px-1.5 py-0.5 text-[10px] text-neutral-400 focus:outline-none focus:text-neutral-200"
-                        >
-                          {Object.entries(stageLabels).map(([sKey, sLabel]) => (
-                            <option key={sKey} value={sKey}>
-                              → {sLabel}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            disabled={isPending}
+                            value={app.stage}
+                            onChange={(e) =>
+                              handleStageChange(app.id, e.target.value as ApplicationStage)
+                            }
+                            className="bg-neutral-900 border border-neutral-800 rounded px-1.5 py-0.5 text-[10px] text-neutral-400 focus:outline-none focus:text-neutral-200 disabled:opacity-60"
+                          >
+                            {Object.entries(stageLabels).map(([sKey, sLabel]) => (
+                              <option key={sKey} value={sKey}>
+                                → {sLabel}
+                              </option>
+                            ))}
+                          </select>
+                          {isPending && busyAppId === app.id && (
+                            <InlineSpinner size="xs" className="text-emerald-400" label="Updating stage" />
+                          )}
+                        </div>
 
                         <Link
                           href={`/applications/${app.id}`}
+                          prefetch={false}
                           className="text-[10px] text-emerald-400 hover:text-emerald-300 flex items-center gap-0.5"
                         >
                           Details <ArrowRight className="h-2.5 w-2.5" />
@@ -191,6 +228,7 @@ export function ApplicationsKanban({ applications }: ApplicationsKanbanProps) {
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

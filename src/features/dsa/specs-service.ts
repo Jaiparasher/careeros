@@ -75,11 +75,6 @@ function mapDbSpecToPublic(row: DbSpecRow, sampleRows: DbSampleTestRow[]): DSAPr
       ? (row.starter_code_json as Partial<Record<SupportedCodeLanguage, string>>)
       : {}
 
-  const driverObj =
-    row.driver_code_json && typeof row.driver_code_json === 'object'
-      ? (row.driver_code_json as Partial<Record<SupportedCodeLanguage, string>>)
-      : {}
-
   const sampleTests: ProblemTestCase[] =
     sampleRows.length > 0
       ? sampleRows.map((t) => ({
@@ -111,12 +106,6 @@ function mapDbSpecToPublic(row: DbSpecRow, sampleRows: DbSampleTestRow[]): DSAPr
       Python: starterObj.Python ?? builtIn?.starterCode.Python ?? '',
       JavaScript: starterObj.JavaScript ?? builtIn?.starterCode.JavaScript ?? '',
     },
-    driverCode: {
-      Java: driverObj.Java ?? builtIn?.driverCode.Java ?? '',
-      'C++': driverObj['C++'] ?? builtIn?.driverCode['C++'] ?? '',
-      Python: driverObj.Python ?? builtIn?.driverCode.Python ?? '',
-      JavaScript: driverObj.JavaScript ?? builtIn?.driverCode.JavaScript ?? '',
-    },
     sampleTests,
     timeLimitMs: row.time_limit_ms,
     memoryLimitKb: row.memory_limit_kb,
@@ -139,7 +128,7 @@ export async function resolveQuestionPublicSpec(
         supabase
           .from('dsa_problem_specs')
           .select(
-            'id, slug, title, difficulty, patterns, is_system, statement_md, constraints_md, examples_json, hints_json, editorial_md, optimal_time_complexity, optimal_space_complexity, starter_code_json, driver_code_json, time_limit_ms, memory_limit_kb'
+            'id, slug, title, difficulty, patterns, is_system, statement_md, constraints_md, examples_json, hints_json, editorial_md, optimal_time_complexity, optimal_space_complexity, starter_code_json, time_limit_ms, memory_limit_kb'
           )
           .eq('id', question.spec_id)
           .maybeSingle(),

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   CalendarCheck,
@@ -12,7 +12,9 @@ import {
   Clock,
   User,
   HelpCircle,
+  AlertCircle,
 } from "lucide-react";
+import { InlineSpinner } from "@/components/ui/loading";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,8 +64,10 @@ export function InterviewRoundsTab({
 }: InterviewRoundsTabProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingRound, setEditingRound] = useState<InterviewRoundRecord | null>(null);
+  const [busyRoundId, setBusyRoundId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const actionLockRef = useRef(false);
   const router = useRouter();
 
   const [formData, setFormData] = useState({
@@ -131,50 +135,73 @@ export function InterviewRoundsTab({
       .map((q) => q.trim())
       .filter(Boolean);
 
+    if (actionLockRef.current) return;
+    actionLockRef.current = true;
     startTransition(async () => {
-      let res;
-      if (editingRound) {
-        res = await updateInterviewRoundAction(applicationId, editingRound.id, {
-          round_number: formData.round_number,
-          round_name: formData.round_name,
-          interview_at: formData.interview_at ? new Date(formData.interview_at).toISOString() : null,
-          interviewer_name: formData.interviewer_name,
-          interviewer_title: formData.interviewer_title,
-          topics: topicsArray,
-          questions_asked: questionsArray,
-          performance_notes: formData.performance_notes,
-          result: formData.result,
-          follow_up_notes: formData.follow_up_notes,
-        });
-      } else {
-        res = await createInterviewRoundAction(applicationId, {
-          round_number: formData.round_number,
-          round_name: formData.round_name,
-          interview_at: formData.interview_at ? new Date(formData.interview_at).toISOString() : null,
-          interviewer_name: formData.interviewer_name,
-          interviewer_title: formData.interviewer_title,
-          topics: topicsArray,
-          questions_asked: questionsArray,
-          performance_notes: formData.performance_notes,
-          result: formData.result,
-          follow_up_notes: formData.follow_up_notes,
-        });
-      }
+      try {
+        let res;
+        if (editingRound) {
+          res = await updateInterviewRoundAction(applicationId, editingRound.id, {
+            round_number: formData.round_number,
+            round_name: formData.round_name,
+            interview_at: formData.interview_at ? new Date(formData.interview_at).toISOString() : null,
+            interviewer_name: formData.interviewer_name,
+            interviewer_title: formData.interviewer_title,
+            topics: topicsArray,
+            questions_asked: questionsArray,
+            performance_notes: formData.performance_notes,
+            result: formData.result,
+            follow_up_notes: formData.follow_up_notes,
+          });
+        } else {
+          res = await createInterviewRoundAction(applicationId, {
+            round_number: formData.round_number,
+            round_name: formData.round_name,
+            interview_at: formData.interview_at ? new Date(formData.interview_at).toISOString() : null,
+            interviewer_name: formData.interviewer_name,
+            interviewer_title: formData.interviewer_title,
+            topics: topicsArray,
+            questions_asked: questionsArray,
+            performance_notes: formData.performance_notes,
+            result: formData.result,
+            follow_up_notes: formData.follow_up_notes,
+          });
+        }
 
-      if (!res.success) {
-        setError(res.error || "Failed to save interview round");
-      } else {
-        setIsModalOpen(false);
-        router.refresh();
+        if (!res.success) {
+          setError(res.error || "Failed to save interview round");
+        } else {
+          setIsModalOpen(false);
+          router.refresh();
+        }
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to save interview round");
+      } finally {
+        actionLockRef.current = false;
       }
     });
   }
 
   function handleDelete(roundId: string) {
+    if (actionLockRef.current) return;
     if (!confirm("Are you sure you want to delete this interview round?")) return;
+    actionLockRef.current = true;
+    setBusyRoundId(roundId);
+    setError(null);
     startTransition(async () => {
-      await deleteInterviewRoundAction(applicationId, roundId);
-      router.refresh();
+      try {
+        const res = await deleteInterviewRoundAction(applicationId, roundId);
+        if (res && !res.success) {
+          setError(res.error || "Failed to delete interview round.");
+          return;
+        }
+        router.refresh();
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Failed to delete interview round.");
+      } finally {
+        actionLockRef.current = false;
+        setBusyRoundId(null);
+      }
     });
   }
 
@@ -194,6 +221,7 @@ export function InterviewRoundsTab({
 
         <Button
           onClick={openCreateModal}
+          disabled={isPending}
           size="sm"
           className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1.5"
         >
@@ -201,6 +229,16 @@ export function InterviewRoundsTab({
           Add Interview Round
         </Button>
       </div>
+
+      {error && !isModalOpen && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Rounds List */}
       {rounds.length === 0 ? (
@@ -259,19 +297,25 @@ export function InterviewRoundsTab({
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      disabled={isPending}
                       onClick={() => openEditModal(round)}
-                      className="p-1.5 text-neutral-400 hover:text-neutral-200 transition rounded"
+                      className="p-1.5 text-neutral-400 hover:text-neutral-200 transition rounded disabled:opacity-50"
                       title="Edit Round"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
+                      disabled={isPending}
                       onClick={() => handleDelete(round.id)}
-                      className="p-1.5 text-neutral-500 hover:text-rose-400 transition rounded"
+                      className="p-1.5 text-neutral-500 hover:text-rose-400 transition rounded disabled:opacity-50"
                       title="Delete Round"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      {isPending && busyRoundId === round.id ? (
+                        <InlineSpinner size="xs" className="text-rose-400" label="Deleting round" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>

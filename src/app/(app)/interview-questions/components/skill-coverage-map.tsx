@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
+import { InlineSpinner } from "@/components/ui/loading";
 import { ChevronDown, ChevronUp, Layers } from "lucide-react";
 import { INTERVIEW_TAXONOMY } from "@/features/interview/taxonomy";
 
@@ -18,6 +19,7 @@ interface SkillCoverageMapProps {
 export function SkillCoverageMap({ categoryStats }: SkillCoverageMapProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
   const [isExpanded, setIsExpanded] = useState(false);
 
   const selectedCategory = searchParams.get("category") || "";
@@ -42,7 +44,9 @@ export function SkillCoverageMap({ categoryStats }: SkillCoverageMapProps) {
     }
 
     params.set("page", "1");
-    router.push(`/interview-questions?${params.toString()}`);
+    startTransition(() => {
+      router.push(`/interview-questions?${params.toString()}`);
+    });
   }
 
   return (
@@ -59,12 +63,15 @@ export function SkillCoverageMap({ categoryStats }: SkillCoverageMapProps) {
         </div>
 
         <div className="flex items-center gap-3">
-          <div className="text-right">
-            <span className="text-xs text-neutral-400">Total Prepared:</span>{" "}
-            <span className="font-mono text-sm font-bold text-emerald-400">
-              {totalAnswered} / {totalQuestions}
-            </span>{" "}
-            <span className="text-xs text-neutral-500">({overallPercent}%)</span>
+          <div className="text-right inline-flex items-center gap-2">
+            {isPending && <InlineSpinner size="xs" className="text-cyan-400" label="Filtering questions" />}
+            <div>
+              <span className="text-xs text-neutral-400">Total Prepared:</span>{" "}
+              <span className="font-mono text-sm font-bold text-emerald-400">
+                {totalAnswered} / {totalQuestions}
+              </span>{" "}
+              <span className="text-xs text-neutral-500">({overallPercent}%)</span>
+            </div>
           </div>
 
           <button
@@ -86,7 +93,10 @@ export function SkillCoverageMap({ categoryStats }: SkillCoverageMapProps) {
       </div>
 
       {/* Category Pills & Bars */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <div
+        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 transition-opacity ${isPending ? "opacity-75" : ""}`}
+        aria-busy={isPending}
+      >
         {categoryStats.map((cat) => {
           const isSelected = selectedCategory === cat.categoryId;
           const percent = cat.total > 0 ? Math.round((cat.answered / cat.total) * 100) : 0;
@@ -137,6 +147,7 @@ export function SkillCoverageMap({ categoryStats }: SkillCoverageMapProps) {
                       <button
                         key={s.slug}
                         type="button"
+                        disabled={isPending}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (isSkillSelected) {

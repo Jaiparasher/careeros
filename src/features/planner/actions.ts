@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import {
   acceptSprintPlanSchema,
   toggleTaskSchema,
@@ -23,10 +24,7 @@ export async function acceptSprintPlanAction(input: AcceptSprintPlanInput) {
   try {
     const validated = acceptSprintPlanSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized" };
@@ -50,10 +48,7 @@ export async function toggleTaskAction(input: ToggleTaskInput) {
   try {
     const validated = toggleTaskSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized" };
@@ -75,10 +70,7 @@ export async function rescheduleTaskAction(input: RescheduleTaskInput) {
   try {
     const validated = rescheduleTaskSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized" };
@@ -100,10 +92,7 @@ export async function createCustomTaskAction(input: CreateCustomTaskInput, planI
   try {
     const validated = createCustomTaskSchema.parse(input);
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Unauthorized" };

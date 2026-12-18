@@ -19,7 +19,6 @@ import { computeInterviewPracticeSummary } from "@/features/interview/practice-a
 import { INTERVIEW_TAXONOMY } from "@/features/interview/taxonomy";
 import { MockInterviewSetupForm, type BankQuestionOption } from "./components/setup-form";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata: Metadata = {
@@ -162,14 +161,11 @@ export default async function MockInterviewPage({ searchParams }: MockInterviewP
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <Link href="/interview-questions">
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-xs border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
-            >
-              Browse Question Bank{bankCount > 0 ? ` (${bankCount})` : ""}
-            </Button>
+          <Link
+            href="/interview-questions"
+            className="inline-flex items-center justify-center rounded-lg font-medium transition-colors border h-8 px-3 text-xs border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+          >
+            Browse Question Bank{bankCount > 0 ? ` (${bankCount})` : ""}
           </Link>
         </div>
       </div>
@@ -303,15 +299,12 @@ export default async function MockInterviewPage({ searchParams }: MockInterviewP
                           <Sparkles className="w-3 h-3 text-indigo-400" />
                           {isCompleted ? "Review report" : "Resume call"}
                         </span>
-                        <Link href={`/interview/${s.id}`}>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 text-xs px-2 text-indigo-400 hover:text-indigo-300 hover:bg-neutral-800 flex items-center gap-1"
-                          >
-                            {isCompleted ? "View Feedback" : "Continue"}
-                            <ArrowRight className="w-3 h-3" />
-                          </Button>
+                        <Link
+                          href={`/interview/${s.id}`}
+                          className="h-7 rounded-lg font-medium text-xs px-2 text-indigo-400 hover:text-indigo-300 hover:bg-neutral-800 inline-flex items-center gap-1 transition-colors"
+                        >
+                          {isCompleted ? "View Feedback" : "Continue"}
+                          <ArrowRight className="w-3 h-3" />
                         </Link>
                       </div>
                     </div>

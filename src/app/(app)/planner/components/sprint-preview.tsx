@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonLoader } from "@/components/ui/loading";
 import {
   CalendarCheck2,
   Clock,
@@ -32,32 +33,51 @@ export function SprintPreview({
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; message: string } | null>(
     null
   );
+  const acceptLockRef = useRef(false);
 
-  const startDate = new Date();
-  const schedule = generateSprintSchedule({
-    durationDays: selectedDuration,
-    dailyAvailableMinutes,
-    startDate,
-  });
+  const schedule = useMemo(
+    () =>
+      generateSprintSchedule({
+        durationDays: selectedDuration,
+        dailyAvailableMinutes,
+        startDate: new Date(),
+      }),
+    [selectedDuration, dailyAvailableMinutes]
+  );
 
   const overloadedDays = schedule.days.filter((d) => d.isOverloaded);
   const isOverloadedPlan = overloadedDays.length > 0;
   const maxExcess = Math.max(0, ...schedule.days.map((d) => d.excessMinutes));
 
   function handleAcceptPlan() {
+    if (acceptLockRef.current) return;
+    acceptLockRef.current = true;
     setFeedback(null);
     startTransition(async () => {
-      const res = await acceptSprintPlanAction({
-        durationDays: String(selectedDuration) as "30" | "45" | "60",
-      });
+      let succeeded = false;
+      try {
+        const res = await acceptSprintPlanAction({
+          durationDays: String(selectedDuration) as "30" | "45" | "60",
+        });
 
-      if (res.success) {
-        router.push("/planner");
-      } else {
+        if (res.success) {
+          succeeded = true;
+          router.push("/planner");
+        } else {
+          setFeedback({
+            type: "error",
+            message: res.error || "Failed to accept sprint plan.",
+          });
+        }
+      } catch (err: unknown) {
         setFeedback({
           type: "error",
-          message: res.error || "Failed to accept sprint plan.",
+          message: err instanceof Error ? err.message : "Failed to accept sprint plan.",
         });
+      } finally {
+        if (!succeeded) {
+          acceptLockRef.current = false;
+        }
       }
     });
   }
@@ -134,6 +154,7 @@ export function SprintPreview({
             <button
               key={tab.days}
               type="button"
+              disabled={isPending}
               onClick={() => setSelectedDuration(tab.days)}
               className={`rounded-xl p-4 border text-left transition ${
                 isSelected
@@ -266,8 +287,14 @@ export function SprintPreview({
           onClick={handleAcceptPlan}
           className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-6 py-2.5 inline-flex items-center gap-2"
         >
-          <Sparkles className="h-4 w-4" />
-          {isPending ? "Generating Sprint Tasks..." : `Accept & Start ${selectedDuration}-Day Sprint`}
+          {isPending ? (
+            <ButtonLoader label="Generating Sprint Tasks..." />
+          ) : (
+            <>
+              <Sparkles className="h-4 w-4" />
+              Accept &amp; Start {selectedDuration}-Day Sprint
+            </>
+          )}
         </Button>
       </div>
 

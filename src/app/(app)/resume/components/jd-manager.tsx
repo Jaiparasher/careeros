@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { InlineSpinner } from "@/components/ui/loading";
 import {
   FileCode,
   Plus,
@@ -20,6 +21,7 @@ import {
   Link as LinkIcon,
   Calendar,
   Wand2,
+  AlertCircle,
 } from "lucide-react";
 import { JobDescriptionRow, JobDescriptionInput } from "@/features/resumes/schema";
 import {
@@ -47,8 +49,11 @@ export function JdManager({
 }: JdManagerProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingJd, setEditingJd] = useState<JobDescriptionRow | null>(null);
+  const [deletingJdId, setDeletingJdId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const actionLockRef = useRef(false);
   const router = useRouter();
 
   const [formData, setFormData] = useState<JobDescriptionInput>({
@@ -122,16 +127,27 @@ export function JdManager({
   }
 
   function handleDelete(jd: JobDescriptionRow) {
+    if (actionLockRef.current) return;
     if (!window.confirm(`Delete job description for ${jd.company} - ${jd.role_title}?`)) {
       return;
     }
 
+    actionLockRef.current = true;
+    setDeletingJdId(jd.id);
+    setListError(null);
     startTransition(async () => {
-      const result = await deleteJobDescriptionAction(jd.id);
-      if (!result.success) {
-        alert(result.error || "Failed to delete job description.");
-      } else {
-        router.refresh();
+      try {
+        const result = await deleteJobDescriptionAction(jd.id);
+        if (!result.success) {
+          setListError(result.error || "Failed to delete job description.");
+        } else {
+          router.refresh();
+        }
+      } catch (err: unknown) {
+        setListError(err instanceof Error ? err.message : "Failed to delete job description.");
+      } finally {
+        actionLockRef.current = false;
+        setDeletingJdId(null);
       }
     });
   }
@@ -149,11 +165,22 @@ export function JdManager({
         </div>
         <Button
           onClick={openCreateModal}
+          disabled={isPending}
           className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1.5 shadow-sm"
         >
           <Plus className="h-4 w-4" /> Save New JD
         </Button>
       </div>
+
+      {listError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-800/80 bg-rose-950/50 px-3 py-2 text-xs text-rose-300 flex items-center gap-2"
+        >
+          <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <span>{listError}</span>
+        </div>
+      )}
 
       {jobDescriptions.length === 0 ? (
         <div className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-8 text-center">
@@ -202,6 +229,7 @@ export function JdManager({
                         type="button"
                         variant="ghost"
                         size="sm"
+                        disabled={isPending}
                         onClick={() => openEditModal(jd)}
                         className="h-7 w-7 p-0 text-neutral-400 hover:text-neutral-200"
                         title="Edit JD"
@@ -212,11 +240,16 @@ export function JdManager({
                         type="button"
                         variant="ghost"
                         size="sm"
+                        disabled={isPending}
                         onClick={() => handleDelete(jd)}
                         className="h-7 w-7 p-0 text-neutral-400 hover:text-rose-400"
                         title="Delete JD"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        {isPending && deletingJdId === jd.id ? (
+                          <InlineSpinner size="xs" className="text-rose-400" label="Deleting JD" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
                       </Button>
                     </div>
                   </div>

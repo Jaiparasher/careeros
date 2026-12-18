@@ -143,6 +143,7 @@ export function Sidebar({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
                 onClick={onNavigate}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
@@ -189,6 +190,7 @@ export function Sidebar({
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={false}
                     onClick={onNavigate}
                     aria-current={isActive ? "page" : undefined}
                     className={cn(

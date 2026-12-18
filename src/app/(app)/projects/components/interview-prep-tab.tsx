@@ -1,15 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ButtonLoader } from "@/components/ui/loading";
 import {
   Mic,
   CheckCircle2,
   Save,
-  Loader2,
   Plus,
   Trash2,
   Sparkles,
@@ -17,6 +17,7 @@ import {
   Layers,
   Flame,
   Scale,
+  AlertCircle,
 } from "lucide-react";
 import { updateInterviewPrepAction } from "@/features/projects/actions";
 import type { ProjectRecord } from "@/features/projects/service";
@@ -28,6 +29,15 @@ interface InterviewPrepTabProps {
 export function InterviewPrepTab({ project }: InterviewPrepTabProps) {
   const [isPending, startTransition] = useTransition();
   const [successMsg, setSuccessMsg] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const saveLockRef = useRef(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
 
   const existingPrep = (project.interview_prep || {}) as {
     elevator_pitch_1min?: string;
@@ -66,13 +76,25 @@ export function InterviewPrepTab({ project }: InterviewPrepTabProps) {
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     setSuccessMsg(false);
+    setErrorMsg(null);
 
     startTransition(async () => {
-      const res = await updateInterviewPrepAction(project.id, formData);
-      if (res.success) {
-        setSuccessMsg(true);
-        setTimeout(() => setSuccessMsg(false), 3000);
+      try {
+        const res = await updateInterviewPrepAction(project.id, formData);
+        if (res.success) {
+          setSuccessMsg(true);
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = setTimeout(() => setSuccessMsg(false), 3000);
+        } else {
+          setErrorMsg(res.error || "Failed to save interview preparation.");
+        }
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error ? err.message : "Failed to save interview preparation.");
+      } finally {
+        saveLockRef.current = false;
       }
     });
   }
@@ -91,6 +113,11 @@ export function InterviewPrepTab({ project }: InterviewPrepTabProps) {
         </div>
 
         <div className="flex items-center gap-2">
+          {errorMsg && (
+            <span className="text-xs text-rose-400 flex items-center gap-1" role="alert">
+              <AlertCircle className="h-3.5 w-3.5" /> {errorMsg}
+            </span>
+          )}
           {successMsg && (
             <span className="text-xs text-emerald-400 flex items-center gap-1">
               <CheckCircle2 className="h-3.5 w-3.5" /> Saved!
@@ -103,11 +130,13 @@ export function InterviewPrepTab({ project }: InterviewPrepTabProps) {
             className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs gap-1.5"
           >
             {isPending ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <ButtonLoader size="xs" label="Saving..." />
             ) : (
-              <Save className="h-3.5 w-3.5" />
+              <>
+                <Save className="h-3.5 w-3.5" />
+                Save Interview Prep
+              </>
             )}
-            Save Interview Prep
           </Button>
         </div>
       </div>

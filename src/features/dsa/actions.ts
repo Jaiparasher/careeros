@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
+import { verifySessionUser } from '@/lib/supabase/auth-verify'
 import {
   addQuestionSchema,
   recordAttemptSchema,
@@ -109,7 +110,7 @@ export async function addQuestionAction(formData: unknown): Promise<ActionResult
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const input = parsed.data
@@ -149,7 +150,7 @@ export async function updateQuestionAction(id: string, formData: unknown): Promi
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const input = parsed.data
@@ -183,7 +184,7 @@ export async function updateQuestionAction(id: string, formData: unknown): Promi
 
 export async function archiveQuestionAction(id: string): Promise<ActionResult> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const { error } = await supabase
@@ -206,7 +207,7 @@ export async function updateQuestionNotesAction(
   notes: string
 ): Promise<ActionResult> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const { error } = await supabase
@@ -234,7 +235,7 @@ export async function recordAttemptAction(
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const input = parsed.data
@@ -308,7 +309,7 @@ export async function recordAttemptAction(
 
 export async function completeRevisionAction(revisionId: string): Promise<ActionResult> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const now = new Date().toISOString()
@@ -380,7 +381,7 @@ export async function rescheduleRevisionAction(
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   // Fetch existing revision
@@ -428,7 +429,7 @@ export async function skipRevisionAction(
   reason?: string
 ): Promise<ActionResult> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const { error } = await supabase
@@ -449,7 +450,7 @@ export async function skipRevisionAction(
 
 export async function syncGrind75Action(): Promise<ActionResult<SyncResult>> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const result = await syncGrind75Collection(supabase, user.id)
@@ -479,7 +480,7 @@ export async function toggleBookmarkAction(
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   let targetValue = parsed.data.nextBookmarked
@@ -530,7 +531,7 @@ export async function toggleBookmarkAction(
 
 export async function seedJavaBackendProblemsAction(): Promise<ActionResult<JavaBackendSeedResult>> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const result = await seedJavaBackendProblems(supabase, user.id)
@@ -560,7 +561,7 @@ export async function saveDsaDraftAction(input: {
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   // Verify user owns target question before attempting upsert
@@ -611,7 +612,7 @@ export async function resetDsaDraftAction(input: {
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const { error: delErr } = await supabase
@@ -640,7 +641,7 @@ export async function importQuestionsFromCSVAction(
   rows: unknown[]
 ): Promise<ActionResult<{ imported: number; skipped: number; errors: string[] }>> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   let imported = 0
@@ -707,7 +708,7 @@ export async function importQuestionsFromCSVAction(
 
 export async function exportQuestionsCSVAction(): Promise<ActionResult<string>> {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const { data, error } = await supabase
@@ -768,7 +769,7 @@ export async function executeDsaCodeAction(input: {
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const res = await executeAndGradeDsaCode({
@@ -813,7 +814,7 @@ export async function requestDsaAiHintAction(input: {
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   return await generateDsaAiHint({
@@ -841,7 +842,7 @@ export async function requestDsaCodeReviewAction(input: {
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   return await generateDsaCodeReview({
@@ -868,7 +869,7 @@ export async function startDsaVoiceDefenseAction(input: {
   }
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { user } = await verifySessionUser(supabase)
   if (!user) return { success: false, error: 'Authentication required.' }
 
   const res = await createDsaVoiceDefenseSession({

@@ -53,11 +53,13 @@ export function CreateApplicationModal() {
 
   // Duplicate detection check when company or role or job_url changes
   useEffect(() => {
+    if (!isOpen) return;
     if (!formData.company.trim() && !formData.job_url.trim()) {
       setDuplicateWarning(null);
       return;
     }
 
+    let cancelled = false;
     const timer = setTimeout(async () => {
       if (formData.company.trim() && formData.role_title.trim()) {
         const res = await checkDuplicateAction(
@@ -65,6 +67,7 @@ export function CreateApplicationModal() {
           formData.role_title,
           formData.job_url || null
         );
+        if (cancelled) return;
         if (res.success && res.data?.hasDuplicate) {
           setDuplicateWarning(res.data.reason || "Possible duplicate application found.");
         } else {
@@ -73,8 +76,20 @@ export function CreateApplicationModal() {
       }
     }, 400);
 
-    return () => clearTimeout(timer);
-  }, [formData.company, formData.role_title, formData.job_url]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isOpen, formData.company, formData.role_title, formData.job_url]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !isPending) setIsOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, isPending]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -155,12 +170,17 @@ export function CreateApplicationModal() {
       </Button>
 
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-application-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
+        >
           <div className="relative w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between p-5 border-b border-neutral-800">
               <div>
-                <h2 className="text-base font-semibold text-neutral-100">
+                <h2 id="create-application-modal-title" className="text-base font-semibold text-neutral-100">
                   Track New Job Application
                 </h2>
                 <p className="text-xs text-neutral-400 mt-0.5">
@@ -170,6 +190,7 @@ export function CreateApplicationModal() {
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
+                aria-label="Close modal"
                 className="text-neutral-400 hover:text-neutral-200 p-1 rounded-lg"
               >
                 <X className="h-4 w-4" />

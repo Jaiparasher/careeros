@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Compass, HelpCircle, Layers, ShieldCheck } from "lucide-react";
+import { QueryNavLink } from "@/components/ui/query-nav-link";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestProfile, getRequestUser } from "@/lib/supabase/server";
@@ -61,7 +62,9 @@ export default async function LearningPage({
       errors.push(err instanceof Error ? err.message : "Failed to load topics");
       return [];
     }),
-    getQuestionCountsBySkill(supabase, user.id).catch((): Record<string, number> => ({})),
+    activeTab === "curriculum"
+      ? getQuestionCountsBySkill(supabase, user.id).catch((): Record<string, number> => ({}))
+      : Promise.resolve({} as Record<string, number>),
   ]);
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -117,7 +120,7 @@ export default async function LearningPage({
 
       {/* Tabs navigation */}
       <div className="flex flex-wrap border-b border-neutral-800 gap-2">
-        <Link
+        <QueryNavLink
           href="/learning"
           className={`pb-2.5 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
             activeTab === "curriculum"
@@ -133,9 +136,9 @@ export default async function LearningPage({
           >
             {tree.categories.length}
           </Badge>
-        </Link>
+        </QueryNavLink>
 
-        <Link
+        <QueryNavLink
           href="/learning?tab=modules"
           className={`pb-2.5 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
             activeTab === "modules"
@@ -151,9 +154,9 @@ export default async function LearningPage({
           >
             {tree.overview.overallCourseCompletionPercent.toFixed(1)}%
           </Badge>
-        </Link>
+        </QueryNavLink>
 
-        <Link
+        <QueryNavLink
           href="/learning?tab=topics"
           className={`pb-2.5 px-3 text-xs font-semibold flex items-center gap-2 border-b-2 transition-colors ${
             activeTab === "topics"
@@ -169,7 +172,7 @@ export default async function LearningPage({
           >
             {assessedTopicsCount} assessed
           </Badge>
-        </Link>
+        </QueryNavLink>
 
         <Link
           href="/interview-questions"

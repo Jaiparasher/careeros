@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ButtonLoader } from "@/components/ui/loading";
 import { Clock, CheckCircle2, Save, User, Target } from "lucide-react";
 
 export function SettingsForm({ profile }: { profile: ProfileRecord }) {
@@ -28,6 +29,7 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
   const [error, setError] = React.useState<string | null>(null);
   const [success, setSuccess] = React.useState<string | null>(null);
   const [isSaving, setIsSaving] = React.useState(false);
+  const saveLockRef = React.useRef(false);
 
   function handleAddRole() {
     if (!roleInput.trim()) return;
@@ -55,6 +57,8 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
     setError(null);
     setSuccess(null);
     setIsSaving(true);
@@ -69,6 +73,7 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to update profile.");
     } finally {
+      saveLockRef.current = false;
       setIsSaving(false);
     }
   }
@@ -177,8 +182,9 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
                   {role}
                   <button
                     type="button"
+                    disabled={isSaving}
                     onClick={() => handleRemoveRole(role)}
-                    className="hover:text-red-400 text-xs ml-1 cursor-pointer"
+                    className="hover:text-red-400 text-xs ml-1 cursor-pointer disabled:opacity-50"
                   >
                     ×
                   </button>
@@ -190,6 +196,7 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
                 placeholder="Add role (e.g. SDE I)"
                 value={roleInput}
                 onChange={(e) => setRoleInput(e.target.value)}
+                disabled={isSaving}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -198,7 +205,7 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
                 }}
                 className="border-neutral-700 bg-neutral-800 text-neutral-100"
               />
-              <Button type="button" variant="secondary" onClick={handleAddRole}>
+              <Button type="button" variant="secondary" disabled={isSaving} onClick={handleAddRole}>
                 Add
               </Button>
             </div>
@@ -272,8 +279,14 @@ export function SettingsForm({ profile }: { profile: ProfileRecord }) {
             disabled={isSaving}
             className="bg-neutral-100 text-neutral-900 hover:bg-neutral-200 flex items-center gap-2"
           >
-            <Save className="h-4 w-4" />
-            {isSaving ? "Saving Changes..." : "Save Settings"}
+            {isSaving ? (
+              <ButtonLoader label="Saving Changes..." />
+            ) : (
+              <>
+                <Save className="h-4 w-4" />
+                Save Settings
+              </>
+            )}
           </Button>
         </CardFooter>
       </Card>

@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import { ResumeJdAnalysisService } from "./ai-analysis-service";
 import {
   runAiAnalysisInputSchema,
@@ -30,10 +31,7 @@ export async function runAiResumeJdAnalysisAction(
 ): Promise<{ success: boolean; data?: AiResumeJdAnalysisReport; error?: string }> {
   try {
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Authentication required." };
@@ -70,10 +68,7 @@ export async function getAiResumeJdAnalysisAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Authentication required." };
@@ -106,10 +101,7 @@ export async function listAiResumeJdAnalysesAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Authentication required." };
@@ -139,10 +131,7 @@ export async function connectAnalysisToApplicationAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Authentication required." };
@@ -171,10 +160,7 @@ export async function saveGeneratedQuestionToBankAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Authentication required." };
@@ -203,10 +189,7 @@ export async function deleteAiAnalysisAction(
     }
 
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const { user, error: authError } = await verifySessionUser(supabase);
 
     if (authError || !user) {
       return { success: false, error: "Authentication required." };

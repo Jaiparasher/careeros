@@ -1,5 +1,3 @@
-"use client";
-
 import Link from "next/link";
 import { AlertCircle, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -54,6 +52,7 @@ export function RevisionBanner({ dueCount, overdueCount }: RevisionBannerProps) 
       </div>
       <Link
         href="/dsa?tab=due"
+        prefetch={false}
         className={cn(
           "shrink-0 rounded-md px-3 py-1 text-xs font-medium transition-colors",
           isOverdue

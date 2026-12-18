@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
-import Link from "next/link";
+import { QueryNavLink } from "@/components/ui/query-nav-link";
 import { getRequestUser } from "@/lib/supabase/server";
 import { Card } from "@/components/ui/card";
 import {
@@ -117,13 +117,15 @@ export default async function DSAPage({
         overdue_revisions: 0,
       };
     }),
-    getQuestions(supabase, user.id, queryOpts).catch((err: unknown) => {
-      loadErrors.push(err instanceof Error ? err.message : "Failed to load DSA questions");
-      return {
-        data: [],
-        count: 0,
-      };
-    }),
+    tab === "due"
+      ? Promise.resolve({ data: [], count: 0 })
+      : getQuestions(supabase, user.id, queryOpts).catch((err: unknown) => {
+        loadErrors.push(err instanceof Error ? err.message : "Failed to load DSA questions");
+        return {
+          data: [],
+          count: 0,
+        };
+      }),
     getDueRevisions(supabase, user.id, today).catch((err: unknown) => {
       loadErrors.push(err instanceof Error ? err.message : "Failed to load due revisions");
       return [];
@@ -285,13 +287,13 @@ export default async function DSAPage({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[11px] text-neutral-500 mr-1">Focus topics:</span>
             {analytics.weakPatterns.slice(0, 4).map((wp) => (
-              <Link
+              <QueryNavLink
                 key={wp.pattern}
                 href={`/dsa?tab=${tab}&pattern=${encodeURIComponent(wp.pattern)}`}
                 className="rounded border border-neutral-700 bg-neutral-950/60 px-2 py-0.5 text-[11px] text-neutral-300 hover:border-blue-600 hover:text-blue-300 transition-colors"
               >
                 {wp.pattern} ({wp.solved}/{wp.total})
-              </Link>
+              </QueryNavLink>
             ))}
           </div>
         )}
@@ -300,14 +302,13 @@ export default async function DSAPage({
       {/* Tab Navigation */}
       <div className="flex gap-1 border-b border-neutral-800 overflow-x-auto">
         {tabs.map((t) => (
-          <Link
+          <QueryNavLink
             key={t.key}
             href={tabHref(t.key)}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 whitespace-nowrap ${
-              tab === t.key
-                ? "border-blue-500 text-blue-400"
-                : "border-transparent text-neutral-400 hover:text-neutral-200"
-            }`}
+            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 whitespace-nowrap ${tab === t.key
+              ? "border-blue-500 text-blue-400"
+              : "border-transparent text-neutral-400 hover:text-neutral-200"
+              }`}
           >
             {t.label}
             {t.key === "due" && dueRevisions.length > 0 && (
@@ -320,21 +321,28 @@ export default async function DSAPage({
                 {analytics.bookmarkedCount}
               </span>
             )}
-          </Link>
+          </QueryNavLink>
         ))}
       </div>
 
       {/* Filter Row */}
-      <form method="GET" action="/dsa" className="flex flex-wrap gap-2 items-center">
+      <form
+        key={`${tab}|${search ?? ""}|${difficulty ?? ""}|${status ?? ""}|${pattern ?? ""}`}
+        method="GET"
+        action="/dsa"
+        className="flex flex-wrap gap-2 items-center"
+      >
         <input type="hidden" name="tab" value={tab} />
         <input
           name="q"
+          aria-label="Search DSA questions"
           defaultValue={search}
           placeholder="Search questions..."
           className="flex-1 min-w-48 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-blue-600 focus:outline-none"
         />
         <select
           name="difficulty"
+          aria-label="Filter by difficulty"
           defaultValue={difficulty ?? ""}
           className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 focus:border-blue-600 focus:outline-none"
         >
@@ -345,6 +353,7 @@ export default async function DSAPage({
         </select>
         <select
           name="status"
+          aria-label="Filter by completion status"
           defaultValue={status ?? ""}
           className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 focus:border-blue-600 focus:outline-none"
         >
@@ -356,6 +365,7 @@ export default async function DSAPage({
         </select>
         <input
           name="pattern"
+          aria-label="Filter by topic or pattern"
           defaultValue={pattern}
           placeholder="Topic/Pattern..."
           className="rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 placeholder:text-neutral-500 focus:border-blue-600 focus:outline-none w-36"
@@ -366,12 +376,12 @@ export default async function DSAPage({
         >
           Filter
         </button>
-        <Link
+        <QueryNavLink
           href={`/dsa?tab=${tab}`}
           className="text-xs text-neutral-500 hover:text-neutral-300 px-2 py-2"
         >
           Reset
-        </Link>
+        </QueryNavLink>
       </form>
 
       {/* Question Table */}

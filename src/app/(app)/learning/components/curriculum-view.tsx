@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QueryNavLink } from "@/components/ui/query-nav-link";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -254,7 +255,7 @@ export function CurriculumView({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {filteredCategories.map((cat) => (
-              <Link
+              <QueryNavLink
                 key={cat.slug}
                 href={`/learning?category=${encodeURIComponent(cat.slug)}`}
                 className="rounded-xl border border-neutral-800 bg-neutral-900/75 hover:border-neutral-700 hover:bg-neutral-900 p-4 flex flex-col justify-between gap-3 transition-colors"
@@ -296,7 +297,7 @@ export function CurriculumView({
                     />
                   </div>
                 </div>
-              </Link>
+              </QueryNavLink>
             ))}
           </div>
         </section>
@@ -323,24 +324,24 @@ export function CurriculumView({
             Try clearing your search, switching status filter, or viewing all categories.
           </p>
           <div>
-            <Link
+            <QueryNavLink
               href="/learning"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs text-neutral-200"
             >
               View All Categories
-            </Link>
+            </QueryNavLink>
           </div>
         </div>
       ) : (
         <div className="space-y-6">
           {filters.categorySlug && (
             <div className="flex items-center justify-between">
-              <Link
+              <QueryNavLink
                 href="/learning"
                 className="text-xs text-amber-400 hover:text-amber-300 font-medium"
               >
                 ← Back to all categories
-              </Link>
+              </QueryNavLink>
             </div>
           )}
 

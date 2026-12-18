@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getRequestProfile, getRequestUser } from "@/lib/supabase/server";
 import { SettingsForm } from "./settings-form";
+import { DangerZoneCard } from "./delete-account-card";
 
 export default async function SettingsPage() {
   const [{ user }, profile] = await Promise.all([
@@ -28,6 +29,7 @@ export default async function SettingsPage() {
       </div>
 
       <SettingsForm profile={profile} />
+      <DangerZoneCard userEmail={user.email ?? undefined} />
     </div>
   );
 }

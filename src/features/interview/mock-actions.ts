@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { verifySessionUser } from "@/lib/supabase/auth-verify";
 import { MockInterviewService } from "./mock-interview-service";
 import {
   createMockInterviewSchema,
@@ -17,10 +18,7 @@ import { aiRateLimiter, geminiService } from "@/features/ai";
 
 export async function createMockInterviewAction(formData: FormData) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     throw new Error("Authentication required to create a mock interview.");
@@ -64,10 +62,7 @@ export async function saveDraftAnswerAction(input: {
   answer: string;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     return { success: false, error: "Authentication required." };
@@ -102,10 +97,7 @@ export async function submitAnswerAction(input: {
   deferFinalize?: boolean;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     return { success: false, error: "Authentication required." };
@@ -159,10 +151,7 @@ export async function submitFollowUpAnswerAction(input: {
   finalizeAfter?: boolean;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     return { success: false, error: "Authentication required." };
@@ -205,10 +194,7 @@ export async function transcribeInterviewAudioAction(input: {
   mimeType: string;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     return { success: false, error: "Authentication required." };
@@ -266,10 +252,7 @@ export async function retryEvaluationAction(input: {
   questionId: string;
 }) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     return { success: false, error: "Authentication required." };
@@ -299,10 +282,7 @@ export async function retryEvaluationAction(input: {
 
 export async function finishInterviewAction(sessionId: string) {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
+  const { user, error: authError } = await verifySessionUser(supabase);
 
   if (authError || !user) {
     return { success: false, error: "Authentication required." };

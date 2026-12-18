@@ -2,7 +2,8 @@
 
 import { useState, useTransition, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Upload, Download, Loader2, Server } from "lucide-react";
+import { RefreshCw, Upload, Download, Server } from "lucide-react";
+import { ButtonLoader } from "@/components/ui/loading";
 import { AddQuestionModal } from "./add-question-modal";
 import {
   syncGrind75Action,
@@ -18,81 +19,126 @@ export function DSAHeaderActions() {
   const [isSeedingBackend, startSeedBackend] = useTransition();
   const [isExporting, startExport] = useTransition();
   const [isImporting, startImport] = useTransition();
+  const busyLockRef = useRef(false);
   const [feedback, setFeedback] = useState<{ message: string; type: "success" | "error" } | null>(
     null
   );
 
+  const isAnyBusy = isSyncing || isSeedingBackend || isExporting || isImporting;
+
   function handleSyncJavaBackend() {
+    if (busyLockRef.current) return;
+    busyLockRef.current = true;
     setFeedback(null);
     startSeedBackend(async () => {
-      const res = await seedJavaBackendProblemsAction();
-      if (!res.success) {
-        setFeedback({ message: res.error, type: "error" });
-      } else {
-        const d = res.data;
+      try {
+        const res = await seedJavaBackendProblemsAction();
+        if (!res.success) {
+          setFeedback({ message: res.error, type: "error" });
+        } else {
+          const d = res.data;
+          setFeedback({
+            message: `Java Backend drills synced: ${d.inserted} added, ${d.skipped} already present.`,
+            type: "success",
+          });
+          router.refresh();
+        }
+      } catch (err) {
         setFeedback({
-          message: `Java Backend drills synced: ${d.inserted} added, ${d.skipped} already present.`,
-          type: "success",
+          message: err instanceof Error ? err.message : "Failed to sync Java Backend drills.",
+          type: "error",
         });
-        router.refresh();
+      } finally {
+        busyLockRef.current = false;
       }
     });
   }
 
   function handleSyncGrind75() {
+    if (busyLockRef.current) return;
+    busyLockRef.current = true;
     setFeedback(null);
     startSync(async () => {
-      const res = await syncGrind75Action();
-      if (!res.success) {
-        setFeedback({ message: res.error, type: "error" });
-      } else {
-        const d = res.data;
-        if (d.errors && d.errors.length > 0) {
-          setFeedback({
-            message: `Grind 75 sync failed (${d.errors.length} error(s)): ${d.errors[0]}`,
-            type: "error",
-          });
-          return;
+      try {
+        const res = await syncGrind75Action();
+        if (!res.success) {
+          setFeedback({ message: res.error, type: "error" });
+        } else {
+          const d = res.data;
+          if (d.errors && d.errors.length > 0) {
+            setFeedback({
+              message: `Grind 75 sync failed (${d.errors.length} error(s)): ${d.errors[0]}`,
+              type: "error",
+            });
+            return;
+          }
+          const msg = `Grind 75 Synced: ${d.linked} linked, ${d.inserted} inserted, ${d.skipped} already up to date.`;
+          setFeedback({ message: msg, type: "success" });
+          router.refresh();
         }
-        const msg = `Grind 75 Synced: ${d.linked} linked, ${d.inserted} inserted, ${d.skipped} already up to date.`;
-        setFeedback({ message: msg, type: "success" });
-        router.refresh();
+      } catch (err) {
+        setFeedback({
+          message: err instanceof Error ? err.message : "Grind 75 sync failed.",
+          type: "error",
+        });
+      } finally {
+        busyLockRef.current = false;
       }
     });
   }
 
   function handleExportCSV() {
+    if (busyLockRef.current) return;
+    busyLockRef.current = true;
     setFeedback(null);
     startExport(async () => {
-      const res = await exportQuestionsCSVAction();
-      if (!res.success) {
-        setFeedback({ message: res.error, type: "error" });
-        return;
+      try {
+        const res = await exportQuestionsCSVAction();
+        if (!res.success) {
+          setFeedback({ message: res.error, type: "error" });
+          return;
+        }
+        const blob = new Blob([res.data], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", `careeros_dsa_questions_${new Date().toISOString().slice(0, 10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        setFeedback({
+          message: err instanceof Error ? err.message : "CSV export failed.",
+          type: "error",
+        });
+      } finally {
+        busyLockRef.current = false;
       }
-      const blob = new Blob([res.data], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.setAttribute("download", `careeros_dsa_questions_${new Date().toISOString().slice(0, 10)}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
     });
   }
 
   function handleFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || busyLockRef.current) return;
+    busyLockRef.current = true;
     setFeedback(null);
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      busyLockRef.current = false;
+      setFeedback({ message: "Unable to read the selected CSV file.", type: "error" });
+    };
     reader.onload = async (event) => {
       const text = event.target?.result as string;
-      if (!text) return;
+      if (!text) {
+        busyLockRef.current = false;
+        return;
+      }
 
       const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
       if (lines.length <= 1) {
+        busyLockRef.current = false;
         setFeedback({ message: "CSV file is empty or only contains header.", type: "error" });
         return;
       }
@@ -135,19 +181,28 @@ export function DSAHeaderActions() {
       });
 
       startImport(async () => {
-        const res = await importQuestionsFromCSVAction(rows);
-        if (!res.success) {
-          setFeedback({ message: res.error, type: "error" });
-        } else {
-          const d = res.data;
-          const msg = `CSV Import: ${d.imported} imported, ${d.skipped} skipped${
-            d.errors.length ? `, ${d.errors.length} errors` : ""
-          }`;
+        try {
+          const res = await importQuestionsFromCSVAction(rows);
+          if (!res.success) {
+            setFeedback({ message: res.error, type: "error" });
+          } else {
+            const d = res.data;
+            const msg = `CSV Import: ${d.imported} imported, ${d.skipped} skipped${
+              d.errors.length ? `, ${d.errors.length} errors` : ""
+            }`;
+            setFeedback({
+              message: msg,
+              type: d.errors.length > 0 && d.imported === 0 ? "error" : "success",
+            });
+            router.refresh();
+          }
+        } catch (err) {
           setFeedback({
-            message: msg,
-            type: d.errors.length > 0 && d.imported === 0 ? "error" : "success",
+            message: err instanceof Error ? err.message : "CSV import failed.",
+            type: "error",
           });
-          router.refresh();
+        } finally {
+          busyLockRef.current = false;
         }
       });
     };
@@ -164,42 +219,48 @@ export function DSAHeaderActions() {
 
         <button
           onClick={handleSyncGrind75}
-          disabled={isSyncing}
-          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors"
+          disabled={isAnyBusy}
+          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors cursor-pointer"
         >
           {isSyncing ? (
-            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+            <ButtonLoader label="Syncing..." spinnerClassName="text-blue-400" size="sm" />
           ) : (
-            <RefreshCw className="h-4 w-4" />
+            <>
+              <RefreshCw className="h-4 w-4" />
+              <span>Sync Grind 75</span>
+            </>
           )}
-          Sync Grind 75
         </button>
 
         <button
           type="button"
           onClick={handleSyncJavaBackend}
-          disabled={isSeedingBackend}
-          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors"
+          disabled={isAnyBusy}
+          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors cursor-pointer"
         >
           {isSeedingBackend ? (
-            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+            <ButtonLoader label="Syncing Java..." spinnerClassName="text-blue-400" size="sm" />
           ) : (
-            <Server className="h-4 w-4" />
+            <>
+              <Server className="h-4 w-4" />
+              <span>Sync Java Backend</span>
+            </>
           )}
-          Sync Java Backend
         </button>
 
         <button
           onClick={() => fileInputRef.current?.click()}
-          disabled={isImporting}
-          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors"
+          disabled={isAnyBusy}
+          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors cursor-pointer"
         >
           {isImporting ? (
-            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+            <ButtonLoader label="Importing..." spinnerClassName="text-blue-400" size="sm" />
           ) : (
-            <Upload className="h-4 w-4" />
+            <>
+              <Upload className="h-4 w-4" />
+              <span>Import CSV</span>
+            </>
           )}
-          Import CSV
         </button>
         <input
           ref={fileInputRef}
@@ -211,15 +272,17 @@ export function DSAHeaderActions() {
 
         <button
           onClick={handleExportCSV}
-          disabled={isExporting}
-          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors"
+          disabled={isAnyBusy}
+          className="inline-flex items-center gap-1.5 rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800 hover:text-neutral-100 disabled:opacity-50 transition-colors cursor-pointer"
         >
           {isExporting ? (
-            <Loader2 className="h-4 w-4 animate-spin text-blue-400" />
+            <ButtonLoader label="Exporting..." spinnerClassName="text-blue-400" size="sm" />
           ) : (
-            <Download className="h-4 w-4" />
+            <>
+              <Download className="h-4 w-4" />
+              <span>Export CSV</span>
+            </>
           )}
-          Export CSV
         </button>
       </div>
 

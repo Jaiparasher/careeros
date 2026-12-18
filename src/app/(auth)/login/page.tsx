@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { ButtonLoader } from "@/components/ui/loading";
 import { ArrowLeft, KeyRound, Sparkles } from "lucide-react";
 
 export default function LoginPage() {
@@ -14,14 +15,25 @@ export default function LoginPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [successMessage, setSuccessMessage] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
+  const submitLockRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("deleted") === "1") {
+      setSuccessMessage("Your account and associated data have been permanently deleted.");
+    }
+  }, []);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitLockRef.current) return;
+    submitLockRef.current = true;
     setError(null);
     setSuccessMessage(null);
     setIsLoading(true);
 
     const formData = new FormData(event.currentTarget);
+    let didRedirect = false;
 
     try {
       if (mode === "signin") {
@@ -43,11 +55,15 @@ export default function LoginPage() {
     } catch (err: unknown) {
       // Next.js redirect throws a special internal error; do not catch it as a failure
       if (err instanceof Error && err.message === "NEXT_REDIRECT") {
+        didRedirect = true;
         return;
       }
       setError(err instanceof Error ? err.message : "An unexpected error occurred.");
     } finally {
-      setIsLoading(false);
+      if (!didRedirect) {
+        submitLockRef.current = false;
+        setIsLoading(false);
+      }
     }
   }
 
@@ -134,21 +150,26 @@ export default function LoginPage() {
               disabled={isLoading}
               className="w-full bg-neutral-100 text-neutral-900 hover:bg-neutral-200"
             >
-              {isLoading
-                ? "Processing..."
-                : mode === "signin"
-                ? "Sign in"
-                : "Create Account"}
+              {isLoading ? (
+                <ButtonLoader
+                  label={mode === "signin" ? "Signing in..." : "Creating account..."}
+                />
+              ) : mode === "signin" ? (
+                "Sign in"
+              ) : (
+                "Create Account"
+              )}
             </Button>
 
             <button
               type="button"
+              disabled={isLoading}
               onClick={() => {
                 setError(null);
                 setSuccessMessage(null);
                 setMode(mode === "signin" ? "signup" : "signin");
               }}
-              className="text-xs text-neutral-400 hover:text-neutral-200 underline transition-colors cursor-pointer"
+              className="text-xs text-neutral-400 hover:text-neutral-200 underline transition-colors cursor-pointer disabled:opacity-50"
             >
               {mode === "signin"
                 ? "Don't have an account? Sign up"

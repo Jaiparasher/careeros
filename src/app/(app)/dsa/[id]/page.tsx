@@ -111,15 +111,16 @@ export default async function DSADetailPage({
 
   if (!user) redirect("/login");
 
-  const { question, attempts, revisions } = await getQuestion(supabase, user.id, id);
+  const [{ question, attempts, revisions }, draftsResult, submissionsResult] =
+    await Promise.all([
+      getQuestion(supabase, user.id, id),
+      fetchQuestionCodeDrafts(supabase, user.id, id),
+      fetchQuestionSubmissions(supabase, user.id, id),
+    ]);
 
   if (!question) notFound();
 
-  const [publicSpec, draftsResult, submissionsResult] = await Promise.all([
-    resolveQuestionPublicSpec(supabase, question),
-    fetchQuestionCodeDrafts(supabase, user.id, question.id),
-    fetchQuestionSubmissions(supabase, user.id, question.id),
-  ]);
+  const publicSpec = await resolveQuestionPublicSpec(supabase, question);
   const runnerConfig = getDsaRunnerConfig();
   const aiConfig = getAiConfig();
 

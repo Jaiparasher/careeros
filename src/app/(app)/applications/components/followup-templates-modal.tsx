@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X, Copy, Check, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,15 @@ export function FollowupTemplatesModal({
   const [connectionName, setConnectionName] = useState("");
   const [jobUrl, setJobUrl] = useState("");
 
+  useEffect(() => {
+    if (!isOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   let currentTemplate = "";
@@ -68,14 +77,19 @@ export function FollowupTemplatesModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="followup-templates-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200"
+    >
       <div className="relative w-full max-w-2xl bg-neutral-900 border border-neutral-800 rounded-xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-neutral-800">
           <div>
-            <h2 className="text-base font-semibold text-neutral-100 flex items-center gap-2">
+            <h2 id="followup-templates-modal-title" className="text-base font-semibold text-neutral-100 flex items-center gap-2">
               <MessageSquare className="h-4 w-4 text-emerald-400" />
-              Outreach & Follow-Up Message Templates
+              Outreach &amp; Follow-Up Message Templates
             </h2>
             <p className="text-xs text-neutral-400 mt-0.5">
               Copyable templates customized for recruiter follow-ups, employee referrals, and interview thank-you notes.
@@ -84,6 +98,7 @@ export function FollowupTemplatesModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close modal"
             className="text-neutral-400 hover:text-neutral-200 p-1 rounded-lg"
           >
             <X className="h-4 w-4" />
